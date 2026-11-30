@@ -6531,7 +6531,9 @@ else if (paidDates.has(dateStr)) { leaveDaysCount++; payableDays++; leaveDatesLi
 // ── Salary Slips page UI ──
 async function loadSalarySlips() {
   const el = document.getElementById('view-salarySlips');
-  const { data: emps } = await sb.from('employees').select(EMP_COLS).eq('is_active', true).neq('role', 'ceo').order('name');
+  const { data: empsAll } = await sb.from('employees').select(EMP_COLS).eq('is_active', true).neq('role', 'ceo').order('name');
+  const SLIP_EXCLUDE = ['neha@sayashvastu.com'];   // no salary slip for these
+  const emps = (empsAll || []).filter(e => !SLIP_EXCLUDE.includes(String(e.email || '').toLowerCase()));
   const now = new Date();
   el.innerHTML = `
     <div class="page-header"><h2>💰 Salary Slips</h2><p>Generate and download monthly salary slips</p></div>
