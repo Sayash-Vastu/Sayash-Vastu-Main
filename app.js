@@ -619,6 +619,7 @@ function isLateCheckin(checkIn, email) {
 // ── MAX Healthcare: every visit punched → notify Alisha & Ritika; after 24 visits in a FY → billing alert ──
 const MAX_FREE_VISITS = 24;
 const MAX_VISIT_NOTIFY_EMAILS = ['alisha@sayashvastu.com', 'ritika@sayashvastu.com'];
+const MAX_BILLING_EMAILS = ['yash@sayashvastu.com'];   // also told when a visit is billable (after the free visits)
 async function notifyMaxVisit(clientId, projectName, visitDate, visitedBy) {
   try {
     const m = String(projectName || '').trim().match(/^site visit\s+(\d{4})-(\d{2,4})$/i);
@@ -637,7 +638,8 @@ async function notifyMaxVisit(clientId, projectName, visitDate, visitedBy) {
     const msg = billable
       ? 'Site visit #' + n + ' for FY ' + fyLabel + ' was recorded.' + extra + ' The ' + MAX_FREE_VISITS + ' included visits are complete, so this visit is billable.'
       : 'Site visit #' + n + ' of ' + MAX_FREE_VISITS + ' for FY ' + fyLabel + ' was recorded.' + extra;
-    for (const em of MAX_VISIT_NOTIFY_EMAILS) await createNotification(em, title, msg, 'General', null);
+    const _to = Array.from(new Set(MAX_VISIT_NOTIFY_EMAILS.concat(billable ? MAX_BILLING_EMAILS : [])));
+    for (const em of _to) await createNotification(em, title, msg, 'General', null);
   } catch (e) { console.error('notifyMaxVisit failed:', e); }
 }
 
