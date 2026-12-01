@@ -193,8 +193,8 @@ window.onload = function() {
   const saved = localStorage.getItem('sv_user');
   if (saved) {
     const u = JSON.parse(saved);
-    // Sessions saved before login tokens existed must log in once again
-    if (u && u.session_token) { currentUser = u; showApp(); }
+    // Sessions saved before login tokens / the Client CRM login existed must log in once again
+    if (u && u.session_token && u.cc_ok !== undefined) { currentUser = u; showApp(); }
     else localStorage.removeItem('sv_user');
   }
 
@@ -1246,6 +1246,7 @@ const { data, error } = await sb.rpc('verify_login', { p_email: email.toLowerCas
     currentUser = data;
     currentUser.displayRole = currentUser.role;
     if (currentUser.role === 'hr') currentUser.role = 'ceo';
+    currentUser.cc_ok = await _clientCrmSignIn(email.toLowerCase(), pass);   // same password signs in to the Client CRM database
     localStorage.setItem('sv_user', JSON.stringify(data));
     await sb.from('user_sessions').insert({ employee_email: data.email, employee_name: data.name, role: data.role, login_at: new Date().toISOString() });
     btn.disabled = false; btn.textContent = 'Sign In to Portal';
@@ -1261,7 +1262,19 @@ function showLoginError(msg) {
   el.textContent = msg; el.style.display = 'block';
 }
 
+// Sign in to the Client CRM database (site visits, clients, payments…) with the same Portal password
+async function _clientCrmSignIn(email, pass) {
+  try {
+    const { error: fnErr } = await sbClient.functions.invoke('crm-login', { body: { email, password: pass } });
+    if (fnErr) { console.warn('Client CRM login check failed', fnErr); return false; }
+    const { error } = await sbClient.auth.signInWithPassword({ email, password: pass });
+    if (error) { console.warn('Client CRM sign-in failed', error.message); return false; }
+    return true;
+  } catch (e) { console.warn('Client CRM sign-in error', e); return false; }
+}
+
 function doLogout() {
+  try { sbClient.auth.signOut(); } catch (e) {}
   const _tok = sessionToken();
   if (_tok) sb.rpc('end_session', { p_token: _tok }).then(() => {}, () => {});
   window._salaryCache = null;
