@@ -1552,7 +1552,7 @@ if (name === 'pendingPayments') loadPendingPayments();
 function openClientCrmWithRole() {
   const fullAccessEmails = ['alisha@sayashvastu.com', 'ritika@sayashvastu.com'];
   const accessLevel = (currentUser.role === 'ceo' || fullAccessEmails.includes(currentUser.email)) ? 'full' : 'limited';
-  window.open(`https://sayash-client-crm.vercel.app?access=${accessLevel}`, '_blank');
+  window.open(`https://crm.sayashvastu.com?access=${accessLevel}`, '_blank');
 }
 
 async function loadClientVisitsAll() {
@@ -12896,7 +12896,7 @@ ${v.location?locLinksHtml(v.location, false):''}
           </div>
         `).join('') : '<div style="text-align:center;color:var(--muted);padding:16px">No payments yet</div>'}
         <div style="margin-top:12px">
-          <a href="https://sayash-client-crm.vercel.app" target="_blank" class="btn btn-gold" style="display:block;text-align:center">💰 Full Payment Management → Client CRM</a>
+          <a href="https://crm.sayashvastu.com" target="_blank" class="btn btn-gold" style="display:block;text-align:center">💰 Full Payment Management → Client CRM</a>
         </div>
       </div>
     </div>` : ''}
@@ -13260,7 +13260,7 @@ ${v.location?`<div style="margin-top:3px">${locLinksHtml(v.location, false)}</di
     <div class="panel" style="margin-bottom:16px">
       <div class="panel-head">
         <div class="panel-title">💰 Payments</div>
-        <a href="https://sayash-client-crm.vercel.app" target="_blank" class="btn btn-gold btn-sm">Full View →</a>
+        <a href="https://crm.sayashvastu.com" target="_blank" class="btn btn-gold btn-sm">Full View →</a>
       </div>
       <div class="panel-body">
         ${(payments||[]).length ? `
