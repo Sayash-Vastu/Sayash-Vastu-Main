@@ -1,8 +1,9 @@
 {
-  "name": "Sayash Vastu Portal",
+  "name": "\u200b",
   "short_name": "Sayash Vastu",
   "description": "Sayash Vastu Company Portal",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0b1629",
   "theme_color": "#0b1629",
