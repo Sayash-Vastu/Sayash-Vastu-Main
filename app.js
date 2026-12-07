@@ -6537,6 +6537,7 @@ else if (paidDates.has(dateStr)) { leaveDaysCount++; payableDays++; leaveDatesLi
     employee: emp, email: employeeEmail, year, month, daysInMonth,
     weeklyOffDays, weeklyOffPattern: pattern, presentDays, halfDays, leaveDaysCount, lopDays, lopDatesList, lopDetails, leaveDatesList, halfDatesList, halfFromQuota, holidayDays, holidayDatesList, holidayNameByDate,
     payableDays, perDayRate, basic, hra, special, monthlySalary, probationEnd: _probEndPay || null,
+    leaveQuota: 12, leaveBalance: Math.max(0, _absentQuotaLeft),   // 12-day yearly pool left at month end (after leaves + adjusted absents)
     basicPaid, hraPaid, specialPaid, netSalary, lopAmount
   };
 }
@@ -6661,18 +6662,23 @@ async function exportPayrollExcel() {
   const dayW = x => /half day/i.test(x.reason) ? 0.5 : 1;
   const rows = P.rows.map((r, i) => {
     const det = r.lopDetails || [];
+    const monthEnd = `${P.year}-${String(P.month).padStart(2, '0')}-${String(r.daysInMonth).padStart(2, '0')}`;
+    const inProb = r.probationEnd && r.probationEnd > monthEnd;
+    const bal = Math.round((r.leaveBalance ?? 0) * 10) / 10;
     return [
       i + 1, r.employee.employee_code || '', r.employee.name,
       r.daysInMonth, r.presentDays, r.halfDays, r.leaveDaysCount,
       det.filter(x => /probation/i.test(x.reason)).reduce((t, x) => t + dayW(x), 0),
       r.lopDays, r.payableDays,
+      inProb ? 'Probation' : Math.round((r.leaveQuota - bal) * 10) / 10,
+      inProb ? 'Probation' : bal,
       r.monthlySalary, r.lopAmount, r.netSalary,
       (r.leaveDatesList || []).map(fmtD).join(', ') || '—',
       det.map(x => fmtD(x.date) + ' – ' + why(x.reason)).join('\n') || '—'
     ];
   });
   const headers = ['S.No', 'Employee Code', 'Employee Name', 'Total Days', 'Present', 'Half Days', 'Paid Leave',
-    'LOP in Probation', 'Total LOP Days', 'Payable Days', 'Basic Salary', 'LOP Deduction', 'Salary After Deduction',
+    'LOP in Probation', 'Total LOP Days', 'Payable Days', `Leave Used (${P.year}, of 12)`, 'Leave Balance', 'Basic Salary', 'LOP Deduction', 'Salary After Deduction',
     'Paid Leave Dates', 'LOP Dates & Reason'];
   const file = `SayashVastu_Payroll_${monthName}_${P.year}`;
 
@@ -6693,7 +6699,7 @@ async function exportPayrollExcel() {
     views: [{ state: 'frozen', ySplit: 5, xSplit: 3 }],
     pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .3, right: .3, top: .5, bottom: .5, header: .2, footer: .2 } }
   });
-  ws.columns = [6, 13, 22, 9, 9, 9, 9, 11, 10, 10, 14, 13, 15, 26, 40].map(w => ({ width: w }));
+  ws.columns = [6, 13, 22, 9, 9, 9, 9, 11, 10, 10, 12, 10, 14, 13, 15, 26, 40].map(w => ({ width: w }));
   const last = headers.length;
 
   // Title block
@@ -6720,32 +6726,33 @@ async function exportPayrollExcel() {
     const row = ws.getRow(6 + i); row.values = vals;
     row.eachCell({ includeEmpty: true }, (c, col) => {
       c.border = box; c.font = { size: 10 };
-      c.alignment = { vertical: 'top', horizontal: col <= 1 || (col >= 4 && col <= 10) ? 'center' : 'left', wrapText: col >= 14 };
-      if (col >= 11 && col <= 13) { c.numFmt = INR; c.alignment = { vertical: 'top', horizontal: 'right' }; }
+      c.alignment = { vertical: 'top', horizontal: col <= 1 || (col >= 4 && col <= 12) ? 'center' : 'left', wrapText: col >= 16 };
+      if (col >= 13 && col <= 15) { c.numFmt = INR; c.alignment = { vertical: 'top', horizontal: 'right' }; }
       if (i % 2 === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT } };
     });
     row.getCell(3).font = { size: 10, bold: true, color: { argb: NAVY } };
-    if (vals[8] > 0) { row.getCell(9).font = { size: 10, bold: true, color: { argb: 'FFB22A2A' } }; row.getCell(12).font = { size: 10, color: { argb: 'FFB22A2A' } }; }
-    row.getCell(13).font = { size: 10, bold: true, color: { argb: 'FF147846' } };
+    if (vals[8] > 0) { row.getCell(9).font = { size: 10, bold: true, color: { argb: 'FFB22A2A' } }; row.getCell(14).font = { size: 10, color: { argb: 'FFB22A2A' } }; }
+    row.getCell(12).font = { size: 10, bold: true, color: { argb: vals[11] === 0 ? 'FFB22A2A' : 'FF162C4A' } };
+    row.getCell(15).font = { size: 10, bold: true, color: { argb: 'FF147846' } };
   });
 
   // Total row
   const tr = ws.getRow(6 + rows.length);
   const sum = k => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
-  tr.values = ['', '', 'TOTAL', '', '', '', '', sum(7), sum(8), '', sum(10), sum(11), sum(12), '', ''];
+  tr.values = ['', '', 'TOTAL', '', '', '', '', sum(7), sum(8), '', '', '', sum(12), sum(13), sum(14), '', ''];
   tr.eachCell({ includeEmpty: true }, (c, col) => {
     c.font = { bold: true, size: 10, color: { argb: NAVY } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFBF3DC' } };
     c.border = { top: { style: 'medium', color: { argb: NAVY } }, bottom: { style: 'medium', color: { argb: NAVY } }, left: thin, right: thin };
-    c.alignment = { horizontal: col >= 11 && col <= 13 ? 'right' : 'center', vertical: 'middle' };
-    if (col >= 11 && col <= 13) c.numFmt = INR;
+    c.alignment = { horizontal: col >= 13 && col <= 15 ? 'right' : 'center', vertical: 'middle' };
+    if (col >= 13 && col <= 15) c.numFmt = INR;
   });
   tr.height = 20;
 
   // Notes
   const n = 8 + rows.length;
   ws.mergeCells(n, 1, n, last);
-  ws.getCell(n, 1).value = 'LOP = Loss of Pay.  Payable Days = Total Days − LOP Days.  Salary After Deduction = Basic Salary × Payable Days ÷ Total Days.  Weekly offs and holidays are paid.';
+  ws.getCell(n, 1).value = 'LOP = Loss of Pay.  Payable Days = Total Days − LOP Days.  Salary After Deduction = Basic Salary × Payable Days ÷ Total Days.  Weekly offs and holidays are paid.  Leave Balance = days left from the 12-day yearly leave quota at the end of this month (paid leaves and absent days adjusted against it).';
   ws.getCell(n, 1).font = { italic: true, size: 9, color: { argb: 'FF6E7684' } };
 
   const buf = await wb.xlsx.writeBuffer();
