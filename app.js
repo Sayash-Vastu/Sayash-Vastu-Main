@@ -6501,7 +6501,7 @@ const { paidDates, lopDates: quotaExceedDates, paidWeight, probationEnd: _probEn
     const dt = new Date(year, month - 1, d);
     const dateStr = `${year}-${pad(month)}-${pad(d)}`;
 
-    if (isWeeklyOff(dt, pattern)) { weeklyOffDays++; payableDays++; continue; }
+    if (isWeeklyOff(dt, pattern) || attByDate[dateStr]?.status === 'Week Off') { weeklyOffDays++; payableDays++; continue; }   // 'Week Off' entry = one-day week off
     if (holidaySet.has(dateStr)) { holidayDays++; payableDays++; holidayDatesList.push(dateStr); continue; }
 
     const att = attByDate[dateStr];
@@ -6565,7 +6565,129 @@ async function loadSalarySlips() {
       </div>
     </div>
     <div id="salarySlipResult"></div>
+    <div class="panel" style="margin-top:20px">
+      <div class="panel-head" style="flex-wrap:wrap;gap:8px">
+        <div class="panel-title">👥 All Employees — Monthly Payroll</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-gold" id="ssAllBtn" onclick="calculateAllPayroll()">🧮 Calculate All</button>
+          <button class="btn btn-outline" id="ssXlsBtn" onclick="exportPayrollExcel()" disabled>📥 Export Excel</button>
+          <button class="btn btn-outline" id="ssPdfAllBtn" onclick="downloadAllSlips()" disabled>📄 Download All Slips</button>
+        </div>
+      </div>
+      <div class="panel-body" id="ssAllResult"><div style="color:var(--muted);font-size:13px">Pick the month above, then click <b>Calculate All</b> to see every employee's payroll in one table.</div></div>
+    </div>
   `;
+  window._ssEmps = emps;
+}
+
+// ── Bulk payroll: all employees for one month ──
+async function calculateAllPayroll() {
+  const monthVal = document.getElementById('ss-month').value;
+  if (!monthVal) { showToast('⚠️ Select a month', 'warn'); return; }
+  const [year, month] = monthVal.split('-').map(Number);
+  const emps = window._ssEmps || [];
+  const out = document.getElementById('ssAllResult'), btn = document.getElementById('ssAllBtn');
+  btn.disabled = true; document.getElementById('ssXlsBtn').disabled = true; document.getElementById('ssPdfAllBtn').disabled = true;
+  const rows = [];
+  for (let i = 0; i < emps.length; i++) {
+    out.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">⏳ Calculating ${i + 1} of ${emps.length} — ${esc(emps[i].name)}…</div>`;
+    try { const r = await calculatePayroll(emps[i].email, year, month); if (r) rows.push(r); }
+    catch (e) { console.error('Payroll failed for', emps[i].email, e); }
+  }
+  btn.disabled = false;
+  window._payrollAll = { year, month, rows };
+  const monthName = new Date(year, month - 1, 1).toLocaleString('en', { month: 'long' });
+  const inr = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+  const tot = rows.reduce((t, r) => ({ gross: t.gross + r.monthlySalary, lop: t.lop + r.lopAmount, net: t.net + r.netSalary }), { gross: 0, lop: 0, net: 0 });
+  const missing = emps.length - rows.length;
+  out.innerHTML = `
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${monthName} ${year} · ${rows.length} employees${missing ? ` · <span style="color:var(--red)">${missing} could not be calculated</span>` : ''}</div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+      <thead><tr style="background:var(--bg);text-align:left">
+        ${['Code','Employee','Payable Days','Present','Half Days','Paid Leave','LOP Days','Gross Salary','LOP Deduction','Net Payable',''].map(h => `<th style="padding:9px 10px;font-size:10.5px;text-transform:uppercase;color:var(--muted);white-space:nowrap">${h}</th>`).join('')}
+      </tr></thead>
+      <tbody>${rows.map((r, i) => `<tr style="border-top:1px solid var(--border)">
+        <td style="padding:9px 10px">${esc(r.employee.employee_code || '')}</td>
+        <td style="padding:9px 10px;font-weight:600;color:var(--navy)">${esc(r.employee.name)}</td>
+        <td style="padding:9px 10px">${r.payableDays} / ${r.daysInMonth}</td>
+        <td style="padding:9px 10px">${r.presentDays}</td>
+        <td style="padding:9px 10px">${r.halfDays}</td>
+        <td style="padding:9px 10px">${r.leaveDaysCount}</td>
+        <td style="padding:9px 10px;${r.lopDays > 0 ? 'color:var(--red);font-weight:700' : ''}">${r.lopDays}</td>
+        <td style="padding:9px 10px">${inr(r.monthlySalary)}</td>
+        <td style="padding:9px 10px;${r.lopAmount > 0 ? 'color:var(--red)' : ''}">${r.lopAmount > 0 ? '− ' + inr(r.lopAmount) : '—'}</td>
+        <td style="padding:9px 10px;font-weight:700;color:var(--green)">${inr(r.netSalary)}</td>
+        <td style="padding:9px 10px;white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="openSlipFromAll(${i})">View</button></td>
+      </tr>`).join('')}</tbody>
+      <tfoot><tr style="border-top:2px solid var(--navy);font-weight:800">
+        <td style="padding:10px" colspan="7">Total</td>
+        <td style="padding:10px">${inr(tot.gross)}</td>
+        <td style="padding:10px;color:var(--red)">${tot.lop > 0 ? '− ' + inr(tot.lop) : '—'}</td>
+        <td style="padding:10px;color:var(--green)">${inr(tot.net)}</td><td></td>
+      </tr></tfoot>
+    </table></div>`;
+  document.getElementById('ssXlsBtn').disabled = !rows.length;
+  document.getElementById('ssPdfAllBtn').disabled = !rows.length;
+}
+
+function openSlipFromAll(i) {
+  const r = (window._payrollAll || {}).rows?.[i]; if (!r) return;
+  document.getElementById('ss-employee').value = r.email;
+  generateSalarySlip();
+  document.getElementById('salarySlipResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function _loadXlsxLib() {
+  if (window.XLSX) return Promise.resolve(true);
+  return new Promise(res => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload = () => res(true); s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+}
+
+async function exportPayrollExcel() {
+  const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
+  const monthName = new Date(P.year, P.month - 1, 1).toLocaleString('en', { month: 'long' });
+  const fmtD = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const data = P.rows.map(r => ({
+    'Employee Code': r.employee.employee_code || '', 'Employee': r.employee.name, 'Email': r.email,
+    'Total Days': r.daysInMonth, 'Payable Days': r.payableDays, 'Present': r.presentDays, 'Half Days': r.halfDays,
+    'Paid Leave': r.leaveDaysCount, 'Weekly Off': r.weeklyOffDays, 'Holidays': r.holidayDays, 'LOP Days': r.lopDays,
+    'Basic': r.basic, 'HRA': r.hra, 'Special Allowance': r.special, 'Gross Salary': r.monthlySalary,
+    'LOP Deduction': r.lopAmount, 'Net Payable': r.netSalary,
+    'LOP Dates': (r.lopDatesList || []).map(fmtD).join(', '), 'Leave Dates': (r.leaveDatesList || []).map(fmtD).join(', ')
+  }));
+  const file = `SayashVastu_Payroll_${monthName}_${P.year}`;
+  if (await _loadXlsxLib()) {
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws['!cols'] = Object.keys(data[0]).map(k => ({ wch: Math.max(10, k.length + 2) }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Payroll');
+    XLSX.writeFile(wb, file + '.xlsx');
+  } else {   // fallback: CSV (opens in Excel)
+    const keys = Object.keys(data[0]);
+    const csv = [keys.join(',')].concat(data.map(o => keys.map(k => '"' + String(o[k] ?? '').replace(/"/g, '""') + '"').join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = file + '.csv'; a.click();
+  }
+  showToast('✅ Payroll exported');
+}
+
+async function downloadAllSlips() {
+  const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
+  const btn = document.getElementById('ssPdfAllBtn'); btn.disabled = true;
+  const keep = window._currentSalarySlip;
+  showToast('📄 Downloading ' + P.rows.length + ' slips — if Chrome asks, click "Allow" for multiple downloads');
+  for (let i = 0; i < P.rows.length; i++) {
+    btn.textContent = `📄 ${i + 1} / ${P.rows.length}…`;
+    window._currentSalarySlip = P.rows[i];
+    try { await exportSalarySlipPDF(); } catch (e) { console.error(e); }
+    await new Promise(r => setTimeout(r, 600));
+  }
+  window._currentSalarySlip = keep;
+  btn.textContent = '📄 Download All Slips'; btn.disabled = false;
 }
 
 async function generateSalarySlip() {
