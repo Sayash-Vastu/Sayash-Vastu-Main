@@ -6637,11 +6637,11 @@ function openSlipFromAll(i) {
   document.getElementById('salarySlipResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function _loadXlsxLib() {
-  if (window.XLSX) return Promise.resolve(true);
+function _loadExcelLib() {
+  if (window.ExcelJS) return Promise.resolve(true);
   return new Promise(res => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
     s.onload = () => res(true); s.onerror = () => res(false);
     document.head.appendChild(s);
   });
@@ -6650,50 +6650,108 @@ function _loadXlsxLib() {
 async function exportPayrollExcel() {
   const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
   const monthName = new Date(P.year, P.month - 1, 1).toLocaleString('en', { month: 'long' });
-  const fmtD = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  const fmtFull = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtD = d => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
   // Short, clear reason for each unpaid (LOP) day
   const why = t => {
     t = String(t || '');
     const prob = /probation/i.test(t), quota = /quota|balance/i.test(t);
     const kind = /half day/i.test(t) ? 'Half day' : /absent/i.test(t) ? 'Absent' : /unpaid leave/i.test(t) && !prob ? 'Unpaid leave' : 'Leave';
-    return kind + (prob ? ' (probation)' : quota ? ' (leave balance used up)' : '');
+    return kind + (prob ? ' (in probation)' : quota ? ' (no leave balance)' : '');
   };
-  const data = P.rows.map(r => {
+  const dayW = x => /half day/i.test(x.reason) ? 0.5 : 1;
+  const rows = P.rows.map((r, i) => {
     const det = r.lopDetails || [];
-    const monthEnd = `${P.year}-${String(P.month).padStart(2, '0')}-${String(r.daysInMonth).padStart(2, '0')}`;
-    const onProbation = r.probationEnd && r.probationEnd > monthEnd;
-    return {
-      'Employee Code': r.employee.employee_code || '',
-      'Employee': r.employee.name,
-      'Status': onProbation ? 'Probation (till ' + fmtFull(r.probationEnd) + ')' : 'Confirmed',
-      'Total Days': r.daysInMonth,
-      'Present': r.presentDays,
-      'Half Days': r.halfDays,
-      'Paid Leave': r.leaveDaysCount,
-      'Leave in Probation (unpaid)': det.filter(x => /probation/i.test(x.reason) && !/absent|half day/i.test(x.reason)).length,
-      'Unpaid Days (LOP)': r.lopDays,
-      'Payable Days': r.payableDays,
-      'Basic Salary': r.monthlySalary,
-      'LOP Deduction': r.lopAmount,
-      'Salary After Deduction': r.netSalary,
-      'Paid Leave Dates': (r.leaveDatesList || []).map(fmtD).join(', '),
-      'Unpaid Days — Date & Reason': det.map(x => fmtD(x.date) + ' – ' + why(x.reason)).join(', ')
-    };
+    return [
+      i + 1, r.employee.employee_code || '', r.employee.name,
+      r.daysInMonth, r.presentDays, r.halfDays, r.leaveDaysCount,
+      det.filter(x => /probation/i.test(x.reason)).reduce((t, x) => t + dayW(x), 0),
+      r.lopDays, r.payableDays,
+      r.monthlySalary, r.lopAmount, r.netSalary,
+      (r.leaveDatesList || []).map(fmtD).join(', ') || '—',
+      det.map(x => fmtD(x.date) + ' – ' + why(x.reason)).join('\n') || '—'
+    ];
   });
+  const headers = ['S.No', 'Employee Code', 'Employee Name', 'Total Days', 'Present', 'Half Days', 'Paid Leave',
+    'LOP in Probation', 'Total LOP Days', 'Payable Days', 'Basic Salary', 'LOP Deduction', 'Salary After Deduction',
+    'Paid Leave Dates', 'LOP Dates & Reason'];
   const file = `SayashVastu_Payroll_${monthName}_${P.year}`;
-  if (await _loadXlsxLib()) {
-    const ws = XLSX.utils.json_to_sheet(data);
-    ws['!cols'] = Object.keys(data[0]).map(k => ({ wch: Math.max(10, k.length + 2) }));
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Payroll');
-    XLSX.writeFile(wb, file + '.xlsx');
-  } else {   // fallback: CSV (opens in Excel)
-    const keys = Object.keys(data[0]);
-    const csv = [keys.join(',')].concat(data.map(o => keys.map(k => '"' + String(o[k] ?? '').replace(/"/g, '""') + '"').join(','))).join('\r\n');
+
+  if (!(await _loadExcelLib())) {   // fallback: plain CSV (opens in Excel)
+    const csv = [headers].concat(rows).map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""').replace(/\n/g, '; ') + '"').join(',')).join('\r\n');
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     a.download = file + '.csv'; a.click();
+    showToast('✅ Payroll exported (CSV)'); return;
   }
+
+  const NAVY = 'FF162C4A', GOLD = 'FFB48C1E', LIGHT = 'FFF5F7FB', BORDER = 'FFD6DEEB';
+  const INR = '[>=10000000]₹##\\,##\\,##\\,##0;[>=100000]₹##\\,##\\,##0;₹##,##0';
+  const thin = { style: 'thin', color: { argb: BORDER } };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Sayash Vastu';
+  const ws = wb.addWorksheet('Payroll ' + monthName.slice(0, 3) + ' ' + P.year, {
+    views: [{ state: 'frozen', ySplit: 5, xSplit: 3 }],
+    pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .3, right: .3, top: .5, bottom: .5, header: .2, footer: .2 } }
+  });
+  ws.columns = [6, 13, 22, 9, 9, 9, 9, 11, 10, 10, 14, 13, 15, 26, 40].map(w => ({ width: w }));
+  const last = headers.length;
+
+  // Title block
+  ws.mergeCells(1, 1, 1, last); ws.getCell(1, 1).value = 'SAYASH VASTU';
+  ws.getCell(1, 1).font = { bold: true, size: 16, color: { argb: NAVY } };
+  ws.mergeCells(2, 1, 2, last); ws.getCell(2, 1).value = `Monthly Payroll Summary — ${monthName} ${P.year}`;
+  ws.getCell(2, 1).font = { bold: true, size: 12, color: { argb: GOLD } };
+  ws.mergeCells(3, 1, 3, last);
+  ws.getCell(3, 1).value = `${P.rows.length} employees  ·  Generated on ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+  ws.getCell(3, 1).font = { italic: true, size: 10, color: { argb: 'FF6E7684' } };
+  ws.getRow(1).height = 24; ws.getRow(2).height = 18;
+
+  // Header row
+  const hr = ws.getRow(5); hr.values = headers; hr.height = 32;
+  hr.eachCell(c => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
+    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    c.border = box;
+  });
+
+  // Data rows
+  rows.forEach((vals, i) => {
+    const row = ws.getRow(6 + i); row.values = vals;
+    row.eachCell({ includeEmpty: true }, (c, col) => {
+      c.border = box; c.font = { size: 10 };
+      c.alignment = { vertical: 'top', horizontal: col <= 1 || (col >= 4 && col <= 10) ? 'center' : 'left', wrapText: col >= 14 };
+      if (col >= 11 && col <= 13) { c.numFmt = INR; c.alignment = { vertical: 'top', horizontal: 'right' }; }
+      if (i % 2 === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT } };
+    });
+    row.getCell(3).font = { size: 10, bold: true, color: { argb: NAVY } };
+    if (vals[8] > 0) { row.getCell(9).font = { size: 10, bold: true, color: { argb: 'FFB22A2A' } }; row.getCell(12).font = { size: 10, color: { argb: 'FFB22A2A' } }; }
+    row.getCell(13).font = { size: 10, bold: true, color: { argb: 'FF147846' } };
+  });
+
+  // Total row
+  const tr = ws.getRow(6 + rows.length);
+  const sum = k => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+  tr.values = ['', '', 'TOTAL', '', '', '', '', sum(7), sum(8), '', sum(10), sum(11), sum(12), '', ''];
+  tr.eachCell({ includeEmpty: true }, (c, col) => {
+    c.font = { bold: true, size: 10, color: { argb: NAVY } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFBF3DC' } };
+    c.border = { top: { style: 'medium', color: { argb: NAVY } }, bottom: { style: 'medium', color: { argb: NAVY } }, left: thin, right: thin };
+    c.alignment = { horizontal: col >= 11 && col <= 13 ? 'right' : 'center', vertical: 'middle' };
+    if (col >= 11 && col <= 13) c.numFmt = INR;
+  });
+  tr.height = 20;
+
+  // Notes
+  const n = 8 + rows.length;
+  ws.mergeCells(n, 1, n, last);
+  ws.getCell(n, 1).value = 'LOP = Loss of Pay.  Payable Days = Total Days − LOP Days.  Salary After Deduction = Basic Salary × Payable Days ÷ Total Days.  Weekly offs and holidays are paid.';
+  ws.getCell(n, 1).font = { italic: true, size: 9, color: { argb: 'FF6E7684' } };
+
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = file + '.xlsx'; a.click();
   showToast('✅ Payroll exported');
 }
 
