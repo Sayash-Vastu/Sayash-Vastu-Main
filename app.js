@@ -6589,11 +6589,11 @@ async function loadSalarySlips() {
         <div class="panel-title">👥 All Employees — Monthly Payroll</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-gold" id="ssAllBtn" onclick="calculateAllPayroll()">🧮 Calculate All</button>
-          <button class="btn btn-outline" id="ssXlsBtn" onclick="exportPayrollExcel()" disabled>📥 Export Excel</button>
-          <button class="btn btn-outline" id="ssPdfAllBtn" onclick="downloadAllSlips()" disabled>📄 Download All Slips</button>
+          <button class="btn btn-outline" id="ssXlsBtn" onclick="exportPayrollExcel()">📥 Export Excel</button>
+          <button class="btn btn-outline" id="ssPdfAllBtn" onclick="downloadAllSlips()">📄 Download All Slips</button>
         </div>
       </div>
-      <div class="panel-body" id="ssAllResult"><div style="color:var(--muted);font-size:13px">Pick the month above, then click <b>Calculate All</b> to see every employee's payroll in one table.</div></div>
+      <div class="panel-body" id="ssAllResult"><div style="color:var(--muted);font-size:13px">Pick the month above, then click <b>Calculate All</b> to see the table, or <b>Export Excel</b> to download it straight away.</div></div>
     </div>
   `;
   window._ssEmps = emps;
@@ -6606,7 +6606,7 @@ async function calculateAllPayroll() {
   const [year, month] = monthVal.split('-').map(Number);
   const emps = window._ssEmps || [];
   const out = document.getElementById('ssAllResult'), btn = document.getElementById('ssAllBtn');
-  btn.disabled = true; document.getElementById('ssXlsBtn').disabled = true; document.getElementById('ssPdfAllBtn').disabled = true;
+  btn.disabled = true;
   const rows = [];
   for (let i = 0; i < emps.length; i++) {
     out.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">⏳ Calculating ${i + 1} of ${emps.length} — ${esc(emps[i].name)}…</div>`;
@@ -6645,8 +6645,17 @@ async function calculateAllPayroll() {
         <td style="padding:10px;color:var(--green)">${inr(tot.net)}</td><td></td>
       </tr></tfoot>
     </table></div>`;
-  document.getElementById('ssXlsBtn').disabled = !rows.length;
-  document.getElementById('ssPdfAllBtn').disabled = !rows.length;
+}
+
+// Use the table already calculated for the selected month, otherwise calculate it now
+async function _ensurePayrollForMonth() {
+  const monthVal = document.getElementById('ss-month').value;
+  if (!monthVal) { showToast('⚠️ Select a month', 'warn'); return null; }
+  const [year, month] = monthVal.split('-').map(Number);
+  const P = window._payrollAll;
+  if (!P || P.year !== year || P.month !== month || !P.rows.length) await calculateAllPayroll();
+  const Q = window._payrollAll;
+  return (Q && Q.year === year && Q.month === month && Q.rows.length) ? Q : null;
 }
 
 function openSlipFromAll(i) {
@@ -6667,7 +6676,10 @@ function _loadExcelLib() {
 }
 
 async function exportPayrollExcel() {
-  const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
+  const xb = document.getElementById('ssXlsBtn'); if (xb) xb.disabled = true;
+  const P = await _ensurePayrollForMonth();
+  if (xb) xb.disabled = false;
+  if (!P) { showToast('⚠️ No payroll data for this month', 'warn'); return; }
   const monthName = new Date(P.year, P.month - 1, 1).toLocaleString('en', { month: 'long' });
   const fmtD = d => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
   // Short, clear reason for each unpaid (LOP) day
@@ -6781,8 +6793,9 @@ async function exportPayrollExcel() {
 }
 
 async function downloadAllSlips() {
-  const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
   const btn = document.getElementById('ssPdfAllBtn'); btn.disabled = true;
+  const P = await _ensurePayrollForMonth();
+  if (!P) { btn.disabled = false; showToast('⚠️ No payroll data for this month', 'warn'); return; }
   const keep = window._currentSalarySlip;
   showToast('📄 Downloading ' + P.rows.length + ' slips — if Chrome asks, click "Allow" for multiple downloads');
   for (let i = 0; i < P.rows.length; i++) {
