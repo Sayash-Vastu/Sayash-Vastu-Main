@@ -568,9 +568,9 @@ window._shiftEndByEmail = window._shiftEndByEmail || {};
 // From this date: leaving before (shift end − 30 min) or checking in 3+ hrs late = Half Day,
 // and every attendance Half Day (leave applied or not) takes 0.5 from the 12-day leave quota.
 const HALF_DAY_RULE_FROM = '2026-11-12';
-// Half days from this date onward are still marked, but do NOT take anything from the leave balance and are paid in full.
-// Half days between HALF_DAY_RULE_FROM and the day before this date keep their 0.5 deduction.
-const HALF_DAY_NO_DEDUCT_FROM = '2026-11-23';
+// Half days are still marked, but do NOT take anything from the leave balance and are paid in full.
+// Set equal to HALF_DAY_RULE_FROM (Dec 2026 decision): no half day is ever deducted — the 12–22 Nov 2026 deductions are reversed too.
+const HALF_DAY_NO_DEDUCT_FROM = '2026-11-12';
 function _shiftEndMin(email) {
   const s = String(window._shiftEndByEmail[String(email || '').toLowerCase()] || '18:00');
   const [h, m] = s.split(':').map(Number);
