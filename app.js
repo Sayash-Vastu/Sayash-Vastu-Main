@@ -6243,7 +6243,9 @@ async function addEmployee() {
   loadEmployees(); loadEmployeeAutocomplete();
 }
 async function loadOfferLetters() {
-  const { data } = await sb.from('employees').select(EMP_COLS).eq('is_active', true).neq('role', 'ceo').order('employee_code', { ascending: true });
+  const { data: dataAll } = await sb.from('employees').select(EMP_COLS).eq('is_active', true).neq('role', 'ceo').order('employee_code', { ascending: true });
+  const OFFER_EXCLUDE = ['neha@sayashvastu.com'];   // not shown in Offer Letters
+  const data = (dataAll || []).filter(e => !OFFER_EXCLUDE.includes(String(e.email || '').toLowerCase()));
   const tbody = document.getElementById('offerLettersBody');
   if (!data || !data.length) {
     tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No employees</td></tr>';
