@@ -6536,7 +6536,7 @@ else if (paidDates.has(dateStr)) { leaveDaysCount++; payableDays++; leaveDatesLi
   return {
     employee: emp, email: employeeEmail, year, month, daysInMonth,
     weeklyOffDays, weeklyOffPattern: pattern, presentDays, halfDays, leaveDaysCount, lopDays, lopDatesList, lopDetails, leaveDatesList, halfDatesList, halfFromQuota, holidayDays, holidayDatesList, holidayNameByDate,
-    payableDays, perDayRate, basic, hra, special, monthlySalary,
+    payableDays, perDayRate, basic, hra, special, monthlySalary, probationEnd: _probEndPay || null,
     basicPaid, hraPaid, specialPaid, netSalary, lopAmount
   };
 }
@@ -6604,7 +6604,7 @@ async function calculateAllPayroll() {
     <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${monthName} ${year} · ${rows.length} employees${missing ? ` · <span style="color:var(--red)">${missing} could not be calculated</span>` : ''}</div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
       <thead><tr style="background:var(--bg);text-align:left">
-        ${['Code','Employee','Payable Days','Present','Half Days','Paid Leave','LOP Days','Gross Salary','LOP Deduction','Net Payable',''].map(h => `<th style="padding:9px 10px;font-size:10.5px;text-transform:uppercase;color:var(--muted);white-space:nowrap">${h}</th>`).join('')}
+        ${['Code','Employee','Payable Days','Present','Half Days','Paid Leave','LOP Days','Basic Salary','LOP Deduction','Salary After Deduction',''].map(h => `<th style="padding:9px 10px;font-size:10.5px;text-transform:uppercase;color:var(--muted);white-space:nowrap">${h}</th>`).join('')}
       </tr></thead>
       <tbody>${rows.map((r, i) => `<tr style="border-top:1px solid var(--border)">
         <td style="padding:9px 10px">${esc(r.employee.employee_code || '')}</td>
@@ -6651,14 +6651,36 @@ async function exportPayrollExcel() {
   const P = window._payrollAll; if (!P || !P.rows.length) { showToast('⚠️ Click Calculate All first', 'warn'); return; }
   const monthName = new Date(P.year, P.month - 1, 1).toLocaleString('en', { month: 'long' });
   const fmtD = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  const data = P.rows.map(r => ({
-    'Employee Code': r.employee.employee_code || '', 'Employee': r.employee.name, 'Email': r.email,
-    'Total Days': r.daysInMonth, 'Payable Days': r.payableDays, 'Present': r.presentDays, 'Half Days': r.halfDays,
-    'Paid Leave': r.leaveDaysCount, 'Weekly Off': r.weeklyOffDays, 'Holidays': r.holidayDays, 'LOP Days': r.lopDays,
-    'Basic': r.basic, 'HRA': r.hra, 'Special Allowance': r.special, 'Gross Salary': r.monthlySalary,
-    'LOP Deduction': r.lopAmount, 'Net Payable': r.netSalary,
-    'LOP Dates': (r.lopDatesList || []).map(fmtD).join(', '), 'Leave Dates': (r.leaveDatesList || []).map(fmtD).join(', ')
-  }));
+  const fmtFull = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  // Short, clear reason for each unpaid (LOP) day
+  const why = t => {
+    t = String(t || '');
+    const prob = /probation/i.test(t), quota = /quota|balance/i.test(t);
+    const kind = /half day/i.test(t) ? 'Half day' : /absent/i.test(t) ? 'Absent' : /unpaid leave/i.test(t) && !prob ? 'Unpaid leave' : 'Leave';
+    return kind + (prob ? ' (probation)' : quota ? ' (leave balance used up)' : '');
+  };
+  const data = P.rows.map(r => {
+    const det = r.lopDetails || [];
+    const monthEnd = `${P.year}-${String(P.month).padStart(2, '0')}-${String(r.daysInMonth).padStart(2, '0')}`;
+    const onProbation = r.probationEnd && r.probationEnd > monthEnd;
+    return {
+      'Employee Code': r.employee.employee_code || '',
+      'Employee': r.employee.name,
+      'Status': onProbation ? 'Probation (till ' + fmtFull(r.probationEnd) + ')' : 'Confirmed',
+      'Total Days': r.daysInMonth,
+      'Present': r.presentDays,
+      'Half Days': r.halfDays,
+      'Paid Leave': r.leaveDaysCount,
+      'Leave in Probation (unpaid)': det.filter(x => /probation/i.test(x.reason) && !/absent|half day/i.test(x.reason)).length,
+      'Unpaid Days (LOP)': r.lopDays,
+      'Payable Days': r.payableDays,
+      'Basic Salary': r.monthlySalary,
+      'LOP Deduction': r.lopAmount,
+      'Salary After Deduction': r.netSalary,
+      'Paid Leave Dates': (r.leaveDatesList || []).map(fmtD).join(', '),
+      'Unpaid Days — Date & Reason': det.map(x => fmtD(x.date) + ' – ' + why(x.reason)).join(', ')
+    };
+  });
   const file = `SayashVastu_Payroll_${monthName}_${P.year}`;
   if (await _loadXlsxLib()) {
     const ws = XLSX.utils.json_to_sheet(data);
