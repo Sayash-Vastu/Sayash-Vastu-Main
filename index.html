@@ -125,6 +125,15 @@
         <button class="nav-btn" onclick="showView('holidays')" style="padding-left:32px"><span class="ni">🗓️</span><span>Holidays</span></button>
         <button class="nav-btn" onclick="showView('hrPolicy')" style="padding-left:32px"><span class="ni">📜</span><span>HR Policy</span></button>
         <button class="nav-btn" id="nav-hr-att-report" onclick="showView('attReport')" style="display:none;padding-left:32px"><span class="ni">📅</span><span>Att. Report</span></button>
+        <button class="nav-btn" id="nav-hr-payroll-parent" onclick="toggleSideMenu('hrPayrollMenu')" style="display:none;padding-left:32px">
+          <span class="ni">💰</span><span>Payroll</span>
+          <span id="hr-payroll-arrow" style="margin-left:auto;font-size:10px;transition:transform 0.2s">▶</span>
+        </button>
+        <div id="hrPayrollMenu" style="display:none">
+          <button class="nav-btn" onclick="showView('offerLetters', 'hr')" style="padding-left:48px"><span class="ni">📄</span><span>Offer Letters</span></button>
+          <button class="nav-btn" onclick="showView('salarySlips', 'hr')" style="padding-left:48px"><span class="ni">💵</span><span>Salary Slips</span></button>
+          <button class="nav-btn" onclick="showView('salaryStructure', 'hr')" style="padding-left:48px"><span class="ni">⚙️</span><span>Salary Setup</span></button>
+        </div>
       </div>
 
       <div class="sidebar-section">Company</div>
@@ -2216,7 +2225,7 @@
     </div>
   </div>
 </div>
-<script src="app.js?v=95"></script>
+<script src="app.js?v=96"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="vastu-ppt-crm.js"></script>
   <script src="vastu-templates.js"></script> 
