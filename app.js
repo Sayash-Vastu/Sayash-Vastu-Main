@@ -567,6 +567,8 @@ window._shiftByEmail = window._shiftByEmail || {};
 window._shiftEndByEmail = window._shiftEndByEmail || {};
 // From this date: leaving before (shift end − 30 min) or checking in 3+ hrs late = Half Day,
 // and every attendance Half Day (leave applied or not) takes 0.5 from the 12-day leave quota.
+// Non-CEO users who can open Payroll (needs the same email in the get_salaries / save_salary SQL check)
+const PAYROLL_HR_EMAILS = ['alisha@sayashvastu.com'];
 const HALF_DAY_RULE_FROM = '2026-11-12';
 // Half days are still marked, but do NOT take anything from the leave balance and are paid in full.
 // Set equal to HALF_DAY_RULE_FROM (Dec 2026 decision): no half day is ever deducted — the 12–22 Nov 2026 deductions are reversed too.
@@ -1388,6 +1390,9 @@ if (navHrAttReport) {
   const _em = (currentUser.email || '').trim().toLowerCase();
   navHrAttReport.style.display = (_em === 'alisha@sayashvastu.com' || currentUser.displayRole === 'hr') ? 'flex' : 'none';
 }
+// Payroll (Offer Letters, Salary Slips, Salary Setup) in Alisha's HR section (CEO already has it in the Admin panel)
+const navHrPayroll = document.getElementById('nav-hr-payroll-parent');
+if (navHrPayroll) navHrPayroll.style.display = (currentUser.role !== 'ceo' && PAYROLL_HR_EMAILS.includes((currentUser.email || '').trim().toLowerCase())) ? 'flex' : 'none';
   // Client CRM Navigation
 const navClientCrmParent = document.getElementById('nav-client-crm-parent');
 const navClientCrmMenu = document.getElementById('clientCrmMenu');
@@ -1486,7 +1491,13 @@ if (currentUser.role === 'ceo' && ['allTasks','employees','attReport','leaveAppr
     const arr = document.getElementById('ceo-arrow');
     if (arr) arr.style.transform = 'rotate(90deg)';
   }
-  if (['offerLetters','salarySlips','salaryStructure'].includes(name)) {
+  if (['offerLetters','salarySlips','salaryStructure'].includes(name) && currentUser.role !== 'ceo') {
+    const hm = document.getElementById('hrMenu'); if (hm) hm.style.display = 'block';
+    const harr = document.getElementById('hr-arrow'); if (harr) harr.style.transform = 'rotate(90deg)';
+    const hpm = document.getElementById('hrPayrollMenu'); if (hpm) hpm.style.display = 'block';
+    const hparr = document.getElementById('hr-payroll-arrow'); if (hparr) hparr.style.transform = 'rotate(90deg)';
+  }
+  if (['offerLetters','salarySlips','salaryStructure'].includes(name) && currentUser.role === 'ceo') {
     document.getElementById('ceoMenu').style.display = 'block';
     const arr = document.getElementById('ceo-arrow');
     if (arr) arr.style.transform = 'rotate(90deg)';
@@ -1497,7 +1508,7 @@ if (currentUser.role === 'ceo' && ['allTasks','employees','attReport','leaveAppr
   }
 const el = document.getElementById('view-' + name);
   if (el) { el.classList.add('active'); el.style.display = 'block'; }
-  const navBtn = document.querySelector(`[onclick="showView('${name}')"]`);
+  const navBtn = (currentUser && currentUser.role !== 'ceo' && document.querySelector(`[onclick="showView('${name}', 'hr')"]`)) || document.querySelector(`[onclick="showView('${name}')"]`);
   if (navBtn) navBtn.classList.add('active');
   const titles = viewTitles[name] || [name,''];
   document.getElementById('topbarTitle').textContent = titles[0];
@@ -10870,7 +10881,7 @@ function toggleSideMenu(menuId) {
   if (!menu) return;
   const isOpen = menu.style.display !== 'none';
   menu.style.display = isOpen ? 'none' : 'block';
-  const arrowMap = {'workMenu':'work-arrow','hrMenu':'hr-arrow','ceoMenu':'ceo-arrow','companyMenu':'company-arrow'};
+  const arrowMap = {'workMenu':'work-arrow','hrMenu':'hr-arrow','ceoMenu':'ceo-arrow','companyMenu':'company-arrow','hrPayrollMenu':'hr-payroll-arrow','payrollMenu':'payroll-arrow'};
   const arrowEl = document.getElementById(arrowMap[menuId]);
   if (arrowEl) arrowEl.style.transform = isOpen ? '' : 'rotate(90deg)';
 }
