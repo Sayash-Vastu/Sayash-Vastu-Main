@@ -569,6 +569,9 @@ window._shiftEndByEmail = window._shiftEndByEmail || {};
 // and every attendance Half Day (leave applied or not) takes 0.5 from the 12-day leave quota.
 // Non-CEO users who can open Payroll (needs the same email in the get_salaries / save_salary SQL check)
 const PAYROLL_HR_EMAILS = ['alisha@sayashvastu.com'];
+function canUsePayroll() {
+  return !!currentUser && (currentUser.role === 'ceo' || PAYROLL_HR_EMAILS.includes((currentUser.email || '').trim().toLowerCase()));
+}
 const HALF_DAY_RULE_FROM = '2026-11-12';
 // Half days are still marked, but do NOT take anything from the leave balance and are paid in full.
 // Set equal to HALF_DAY_RULE_FROM (Dec 2026 decision): no half day is ever deducted — the 12–22 Nov 2026 deductions are reversed too.
@@ -1275,16 +1278,15 @@ async function _clientCrmSignIn(email, pass) {
   } catch (e) { console.warn('Client CRM sign-in error', e); return false; }
 }
 
-function doLogout() {
-  try { sbClient.auth.signOut(); } catch (e) {}
+async function doLogout() {
   const _tok = sessionToken();
-  if (_tok) sb.rpc('end_session', { p_token: _tok }).then(() => {}, () => {});
+  const _wait = ms => new Promise(r => setTimeout(r, ms));
+  try { await Promise.race([sbClient.auth.signOut(), _wait(1500)]); } catch (e) {}
+  if (_tok) { try { await Promise.race([sb.rpc('end_session', { p_token: _tok }), _wait(1500)]); } catch (e) {} }
   window._salaryCache = null;
   localStorage.removeItem('sv_user'); currentUser = null;
-  document.getElementById('loginPage').style.display = 'flex';
-  document.getElementById('appPage').style.display = 'none';
-  document.getElementById('loginEmail').value = '';
-  document.getElementById('loginPass').value = '';
+  // Full reload: menus/pages opened by the previous user must never carry over to the next login
+  location.replace(location.pathname);
 }
 
 // ═══════════════════════════════════════════
@@ -1393,6 +1395,10 @@ if (navHrAttReport) {
 // Payroll (Offer Letters, Salary Slips, Salary Setup) in Alisha's HR section (CEO already has it in the Admin panel)
 const navHrPayroll = document.getElementById('nav-hr-payroll-parent');
 if (navHrPayroll) navHrPayroll.style.display = (currentUser.role !== 'ceo' && PAYROLL_HR_EMAILS.includes((currentUser.email || '').trim().toLowerCase())) ? 'flex' : 'none';
+if (!canUsePayroll()) {
+  ['hrPayrollMenu', 'payrollMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.style.display = 'none'; });
+  const _pp = document.getElementById('nav-payroll-parent'); if (_pp) _pp.style.display = 'none';
+}
   // Client CRM Navigation
 const navClientCrmParent = document.getElementById('nav-client-crm-parent');
 const navClientCrmMenu = document.getElementById('clientCrmMenu');
@@ -1466,6 +1472,7 @@ compliance: ['Compliance Checklist','Monthly finance and compliance tasks'],
   pendingPayments: ['Pending Payments','Track outstanding payments and follow-ups'],
 };
 function showView(name) {
+  if (['offerLetters','salarySlips','salaryStructure'].includes(name) && !canUsePayroll()) { name = 'home'; }
   document.querySelectorAll('.view').forEach(v => { v.classList.remove('active'); v.style.display = 'none'; });
 document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   // Auto open parent menus
