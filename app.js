@@ -1846,6 +1846,22 @@ async function saveEditSiteVisit(visitId) {
           .gte('created_at', new Date(_t - 180000).toISOString()).lte('created_at', new Date(_t + 180000).toISOString());
         _m = (_m1 || []).filter(r => !_svOld.project_name || (r.project_name || '') === _svOld.project_name);
       }
+      // "Multiple Projects" visit: its tracker records (one per project) were saved together, so match them by save time
+      if (_svOld.project_name === 'Multiple Projects' && _svOld.created_at) {
+        const _t = new Date(_svOld.created_at).getTime();
+        const { data: _mp } = await sbClient.from('project_records').select('id')
+          .eq('client_id', _svOld.client_id)
+          .gte('created_at', new Date(_t - 180000).toISOString()).lte('created_at', new Date(_t + 180000).toISOString());
+        if (_mp && _mp.length) {
+          const { data: _cl2 } = await sbClient.from('clients').select('name').eq('id', _svOld.client_id).single();
+          const _teamCol = (_cl2 && _cl2.name === 'Signature Global') ? 'sg_team_visitor' : 'visited_by';
+          const { error: _me } = await sbClient.from('project_records')
+            .update({ site_visit_date: upd.visit_date, [_teamCol]: upd.visited_by })
+            .in('id', _mp.map(r => r.id));
+          if (!_me) _synced = true; else console.error('tracker sync error:', _me.message);
+        }
+        _m = [];
+      }
       if (_m.length > 1 && upd.project_name) { const f = _m.filter(r => (r.project_name || '') === upd.project_name); if (f.length) _m = f; }
       if (_m.length > 1) { const f = _m.filter(r => (r.sub_project_name || null) === (upd.sub_project_name || null)); if (f.length) _m = f; }
       if (_m.length > 1) { const f = _m.filter(r => r.record_type === 'Site Visit'); if (f.length) _m = f; }
@@ -3607,6 +3623,8 @@ let trackerPayload = {
         trackerPayload.sayash_observation = discussion || null;
         trackerPayload.document_received = visitType;
         trackerPayload.site_plan_link = location || null;
+        trackerPayload.record_type = visitType === 'Site Visit' ? 'Site Visit' : visitType;
+        trackerPayload.num_visits = visitType === 'Site Visit' ? 'Vastu Audit Visit' : visitType;
 } else {
         trackerPayload.received_from = currentUser.name;
         trackerPayload.visited_by = visitedBy;
@@ -3618,7 +3636,23 @@ trackerPayload.record_type = visitType === 'Site Visit' ? 'Site Visit' : visitTy
       }
 
       let linkedRecordId = null;
-      const { data: trackerRecord, error: trackerErr } = await sbClient.from('project_records').insert(trackerPayload).select().single();
+      // One tracker record per project, so the client sees the visit under each project
+      const _trkProjects = (currentProject === 'Multiple Projects') ? projectsToProcess : [currentProject];
+      // Use the project name already in the tracker ("PROJECT- CITY 93" -> "CITY-93"), so the visit lands in the right project
+      const { data: _exProj } = await sbClient.from('project_records').select('project_name').eq('client_id', clientId);
+      const _pKey = s => String(s || '').replace(/^\s*project\s*-?\s*/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const _known = {};
+      (_exProj || []).forEach(r => { if (r.project_name) _known[_pKey(r.project_name)] = r.project_name; });
+      const _trkRows = _trkProjects.map(p => {
+        const _pn = _known[_pKey(p)] || String(p).replace(/^\s*project\s*-?\s*/i, '').trim();
+        const row = Object.assign({}, trackerPayload, { project_name: _pn });
+        ['sayash_observation', 'recommendation'].forEach(k => {
+          if (row[k]) row[k] = row[k].replace(/\s*\|?\s*(Sub-)?Projects covered:.*$/i, '').trim() || null;
+        });
+        return row;
+      });
+      const { data: _trkData, error: trackerErr } = await sbClient.from('project_records').insert(_trkRows).select();
+      const trackerRecord = _trkData && _trkData[0];
       if (trackerErr) {
         console.error('TRACKER INSERT FAILED:', trackerErr.message, trackerPayload);
         showToast('⚠️ Visit saved, but Project Tracker was not updated: ' + trackerErr.message, 'warn');
