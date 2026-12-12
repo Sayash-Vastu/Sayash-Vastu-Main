@@ -5345,6 +5345,17 @@ if (newTaskDetail) updates.task_detail = newTaskDetail;
     else if (status === 'In Progress' || status === 'Sent for Review') newTrackerStatus = 'In Progress';
     if (newTrackerStatus) {
       await sbClient.from('project_records').update({ tracker_status: newTrackerStatus }).eq('id', currentTaskRow.linked_record_id);
+      // A visit punched for several projects saved one record per project at the same moment:
+      // the report task covers all of them, so update the other projects' visit records too
+      try {
+        const { data: _lr } = await sbClient.from('project_records').select('client_id, site_visit_date, created_at').eq('id', currentTaskRow.linked_record_id).single();
+        if (_lr && _lr.created_at && _lr.site_visit_date) {
+          const _t = new Date(_lr.created_at).getTime();
+          await sbClient.from('project_records').update({ tracker_status: newTrackerStatus })
+            .eq('client_id', _lr.client_id).eq('site_visit_date', _lr.site_visit_date).is('visit_id', null)
+            .gte('created_at', new Date(_t - 60000).toISOString()).lte('created_at', new Date(_t + 60000).toISOString());
+        }
+      } catch (e) { console.error('multi-project status sync failed:', e); }
     }
   }
 // Send email + notify when forwarded (approval submission ho to skip)
@@ -5626,8 +5637,23 @@ for (const emp of empsToAssign) {
         atTrackerPayload.record_type = 'Other';
       }
 
-      const { data: atTrackerRecord, error: atTrackerErr } = await sbClient.from('project_records').insert(atTrackerPayload).select().single();
-      if (!atTrackerErr && atTrackerRecord) linkedRecordId = atTrackerRecord.id;
+      if (isSignatureGlobalAT) {
+        // Signature Global: a task never adds a new tracker row. It links to the visit it is about
+        // (latest visit of this project whose report is not Completed yet), so finishing the task
+        // marks that visit's report Completed — and the visit's points follow automatically.
+        const _pk = s => String(s || '').replace(/^\s*project\s*-?\s*/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const { data: _vis } = await sbClient.from('project_records')
+          .select('id, project_name, site_visit_date, tracker_status')
+          .eq('client_id', clientId).is('visit_id', null).not('site_visit_date', 'is', null)
+          .order('site_visit_date', { ascending: false });
+        const _mine = (_vis || []).filter(v => _pk(v.project_name) === _pk(project));
+        const _open = _mine.find(v => v.tracker_status !== 'Completed') || _mine[0];
+        if (_open) linkedRecordId = _open.id;
+        else showToast('ℹ️ No visit found for ' + (project || 'this project') + ' — task saved without a tracker link', 'warn');
+      } else {
+        const { data: atTrackerRecord, error: atTrackerErr } = await sbClient.from('project_records').insert(atTrackerPayload).select().single();
+        if (!atTrackerErr && atTrackerRecord) linkedRecordId = atTrackerRecord.id;
+      }
     }
 
 const { error } = await sb.from('tasks').insert({
