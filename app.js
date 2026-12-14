@@ -5139,6 +5139,7 @@ async function openTaskModal(taskId) {
         ${t.pending_with_name?`<span style="font-size:11px;font-weight:600;color:var(--purple);margin-left:8px">📌 Pending with: ${esc(t.pending_with_name)}</span>`:''}
       </div>
     </div>
+    ${isClientQueryTask(t) ? '<div id="cqPanel" class="cq-panel">Loading client query…</div>' : ''}
     ${!locked ? `
     <div class="field" style="margin-bottom:14px">
       <label>Task Detail</label>
@@ -5217,6 +5218,7 @@ async function openTaskModal(taskId) {
     });
   }
   document.getElementById('taskModal').classList.add('open');
+  if (isClientQueryTask(t)) loadClientQueryPanel(t.id);
   // Load employees for Send To dropdown
   const { data: emps } = await sb.from('employees').select('name,email').eq('is_active',true);
   const sendToEl = document.getElementById('modal-send-to');
@@ -5227,6 +5229,53 @@ async function openTaskModal(taskId) {
         .join('');
   }
 }
+
+// ── Client query tasks: see the client's files and reply to the client from the task ──
+function isClientQueryTask(t) { return !!(t && (t.portal_concern_id || String(t.assigned_by_name || '').startsWith('Client Portal'))); }
+async function loadClientQueryPanel(taskId) {
+  const box = document.getElementById('cqPanel'); if (!box) return;
+  const { data, error } = await sb.functions.invoke('portal-query-reply', { body: { action: 'get', task_id: taskId } });
+  if (!document.getElementById('cqPanel')) return;
+  if (error || !data || !data.ok) {
+    let m = 'Could not load the client query.'; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (e) {}
+    box.innerHTML = `<div class="cq-head">Client query</div><div class="cq-err">${esc(m)}</div>`; return;
+  }
+  const q = data.query, files = data.files || [], st = q.status || 'Open';
+  box.innerHTML = `
+    <div class="cq-head">Client query <span class="cq-pill cq-${esc(st.split(' ')[0])}">Client sees: ${esc(st)}</span></div>
+    <div class="cq-sub">${esc(q.client_name || 'Client')}${q.project ? ' · ' + esc(q.project) : ''} · from ${esc(q.raised_by_name || 'client')}</div>
+    <div class="cq-files">${files.length ? files.map(f => f.url ? `<a class="cq-file" href="${esc(f.url)}" target="_blank" rel="noopener">${/pdf/i.test(f.type || f.name) ? 'PDF' : 'Photo'} · ${esc(f.name)}</a>` : `<span class="cq-file">${esc(f.name)}</span>`).join('') : '<span class="cq-sub" style="margin:0">No files attached by the client.</span>'}</div>
+    ${q.reply ? `<div class="cq-rep"><b>Reply on the portal${q.replied_by ? ' · ' + esc(q.replied_by) : ''}${q.replied_at ? ' · ' + fmtDate(String(q.replied_at).slice(0, 10)) : ''}</b>${esc(q.reply)}</div>` : ''}
+    <div class="cq-sub" style="margin-top:8px">When you click <b>Update</b>, your <b>Comments</b> are sent to the client as the reply, the status is shared (Completed = Answered) and the files you upload here are shared with the client.</div>`;
+}
+// After a client-query task is saved: send comments, status and files to the client portal
+async function syncClientQuery(t) {
+  if (!isClientQueryTask(t)) return;
+  const { data, error } = await sb.functions.invoke('portal-query-reply', { body: { action: 'sync', task_id: t.id } });
+  if (error || !data || !data.ok) {
+    let m = 'Task saved, but the client portal could not be updated.'; try { const j = await error.context.json(); if (j && j.error) m = 'Task saved, but ' + j.error; } catch (e) {}
+    showToast('⚠️ ' + m, 'err'); return;
+  }
+  showToast(data.replied ? '✅ Reply shared with the client' : '✅ Client portal updated', 'ok');
+}
+(function(){
+  if (document.getElementById('cq-style')) return;
+  const st = document.createElement('style'); st.id = 'cq-style';
+  st.textContent = `.cq-panel{margin-bottom:16px;padding:14px;border-radius:10px;border:1.5px solid #F3C9A8;background:#FFF8F2}
+    .cq-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:var(--navy)}
+    .cq-sub{font-size:11.5px;color:var(--muted);margin-top:4px}.cq-err{font-size:12px;color:var(--red);margin-top:6px}
+    .cq-pill{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#FDEEE3;color:#B8531C}
+    .cq-pill.cq-Answered,.cq-pill.cq-Closed{background:#E7F3EC;color:#2F7D4F}.cq-pill.cq-In{background:#E9EFF7;color:#3A5A86}
+    .cq-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .cq-file{display:inline-block;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:12px;font-weight:700;color:var(--navy);text-decoration:none}
+    .cq-file:hover{border-color:#E06A2B;color:#E06A2B}
+    .cq-rep{margin-top:10px;padding:9px 11px;border-radius:8px;background:#E7F3EC;border-left:3px solid #2F7D4F;font-size:12.5px;white-space:pre-wrap}
+    .cq-rep b{display:block;font-size:11.5px;color:#2F7D4F;margin-bottom:2px;white-space:normal}
+    .cq-panel textarea{width:100%;min-height:76px;margin-top:10px;padding:9px 11px;border:1.5px solid var(--border);border-radius:8px;font:inherit;font-size:13px;box-sizing:border-box;resize:vertical}
+    .cq-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+    .cq-row select{padding:7px 10px;border:1.5px solid var(--border);border-radius:8px;font:inherit;font-size:12.5px}`;
+  document.head.appendChild(st);
+})();
 
 function previewFile(input) {
   const file = input.files[0];
@@ -5259,6 +5308,7 @@ async function saveTaskUpdate() {
     const { error: cErr } = await sb.from('tasks').update({ comments: cVal || null }).eq('id', currentTaskRow.id);
     if (cErr) { if (mEl) { mEl.textContent = '❌ ' + cErr.message; mEl.style.color = 'var(--red)'; } return; }
     showToast('✅ Comment saved', 'ok');
+    await syncClientQuery(currentTaskRow);
     closeModal('taskModal');
     if (typeof loadMyTasks === 'function') loadMyTasks();
     return;
@@ -5325,6 +5375,7 @@ if (newTaskDetail) updates.task_detail = newTaskDetail;
 
   const { error } = await sb.from('tasks').update(updates).eq('id', currentTaskRow.id);
   if (error) { msgEl.textContent = '❌ ' + error.message; msgEl.style.color = 'var(--red)'; return; }
+  await syncClientQuery(currentTaskRow);
 
   // Notify the assigner when the assignee marks the task Completed (skip if assigner = self)
   if (status === 'Completed' && currentTaskRow.assigned_by_email
