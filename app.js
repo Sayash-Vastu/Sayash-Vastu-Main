@@ -5200,10 +5200,10 @@ async function openTaskModal(taskId) {
            ondragover="event.preventDefault();this.classList.add('drag')"
            ondragleave="this.classList.remove('drag')"
            ondrop="event.preventDefault();this.classList.remove('drag');handleFileDrop(event)">
-        <input type="file" id="modal-file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx,.dwg,.zip" onchange="previewFile(this)"/>
+        <input type="file" id="modal-file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx,.dwg,.zip" onchange="previewFile(this)"/>
         <div class="upload-zone-icon">📎</div>
-        <div class="upload-zone-text">Click to select file or drag & drop</div>
-        <div class="upload-zone-hint">PDF, Image, Excel, Word, DWG, ZIP — max 10MB</div>
+        <div class="upload-zone-text">Click to select files or drag & drop</div>
+        <div class="upload-zone-hint">PDF, Image, Excel, Word, DWG, ZIP · up to 5 files, max 10MB each</div>
       </div>
       <div id="file-preview" style="margin-top:8px"></div>
     </div>
@@ -5278,19 +5278,18 @@ async function syncClientQuery(t) {
 })();
 
 function previewFile(input) {
-  const file = input.files[0];
+  const files = [...(input.files || [])].slice(0, 5);
   const preview = document.getElementById('file-preview');
-  if (file) {
-    preview.innerHTML = `<div class="file-chip">📎 ${esc(file.name)} <span style="color:var(--muted)">(${(file.size/1024).toFixed(0)} KB)</span></div>`;
-  }
+  if (preview) preview.innerHTML = files.map(file => `<div class="file-chip">📎 ${esc(file.name)} <span style="color:var(--muted)">(${(file.size/1024).toFixed(0)} KB)</span></div>`).join('')
+    + ((input.files || []).length > 5 ? '<div style="font-size:11px;color:var(--red)">Only the first 5 files will be uploaded.</div>' : '');
 }
 
 function handleFileDrop(event) {
-  const file = event.dataTransfer.files[0];
-  if (file) {
+  const files = [...(event.dataTransfer.files || [])].slice(0, 5);
+  if (files.length) {
     const input = document.getElementById('modal-file');
     const dt = new DataTransfer();
-    dt.items.add(file);
+    files.forEach(f => dt.items.add(f));
     input.files = dt.files;
     previewFile(input);
   }
@@ -5322,13 +5321,14 @@ async function saveTaskUpdate() {
   msgEl.textContent = 'Saving...'; msgEl.style.color = 'var(--muted)';
 
   // Upload file if selected
-  if (fileInput && fileInput.files[0]) {
-    const file = fileInput.files[0];
-    if (file.size > 10 * 1024 * 1024) {
-      msgEl.textContent = '❌ File too large (max 10MB)'; msgEl.style.color = 'var(--red)'; return;
+  if (fileInput && fileInput.files && fileInput.files.length) {
+    const files = [...fileInput.files].slice(0, 5);
+    const big = files.find(f => f.size > 10 * 1024 * 1024);
+    if (big) { msgEl.textContent = '❌ ' + big.name + ' is too large (max 10MB)'; msgEl.style.color = 'var(--red)'; return; }
+    for (let i = 0; i < files.length; i++) {
+      msgEl.textContent = `⏳ Uploading file ${i + 1} of ${files.length}...`;
+      await uploadTaskFile(currentTaskRow.id, files[i]);
     }
-    msgEl.textContent = '⏳ Uploading file...';
-    await uploadTaskFile(currentTaskRow.id, file);
   }
 
   // Get Send To person
