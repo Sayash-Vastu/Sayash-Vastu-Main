@@ -5232,16 +5232,42 @@ async function openTaskModal(taskId) {
 
 // ── Client query tasks: see the client's files and reply to the client from the task ──
 function isClientQueryTask(t) { return !!(t && (t.portal_concern_id || String(t.assigned_by_name || '').startsWith('Client Portal'))); }
+// Client queries live in the Client CRM database; staff read and reply through sbClient (signed in at login)
+const CQ_COLS = 'id, client_name, project, topic, message, raised_by_name, status, reply, replied_by, replied_at, created_at, attachments';
+async function cqConcernId(t) {
+  if (t.portal_concern_id) return t.portal_concern_id;
+  // tasks made before the link existed: find the query by sender, time and message, then save the link
+  const base = new Date(t.created_at || t.start_date || Date.now());
+  const from = new Date(base.getTime() - 2 * 864e5).toISOString(), to = new Date(base.getTime() + 2 * 864e5).toISOString();
+  let q = sbClient.from('portal_concerns').select('id, message').gte('created_at', from).lt('created_at', to);
+  if (t.assigned_by_email) q = q.eq('raised_by', t.assigned_by_email);
+  const { data } = await q;
+  const detail = String(t.task_detail || '');
+  const hit = (data || []).find(r => detail.includes(String(r.message || '').trim().slice(0, 80)));
+  if (!hit) return null;
+  t.portal_concern_id = hit.id;
+  await sb.from('tasks').update({ portal_concern_id: hit.id }).eq('id', t.id);
+  return hit.id;
+}
+function cqNoAccess() { return 'Client CRM access is not available. Please sign out and sign in again.'; }
 async function loadClientQueryPanel(taskId) {
   const box = document.getElementById('cqPanel'); if (!box) return;
-  const { data, error } = await sb.functions.invoke('portal-query-reply', { body: { action: 'get', task_id: taskId } });
-  if (!document.getElementById('cqPanel')) return;
-  if (error || !data || !data.ok) {
-    let m = 'Could not load the client query.'; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (e) {}
-    box.innerHTML = `<div class="cq-head">Client query</div><div class="cq-err">${esc(m)}</div>`; return;
+  const t = myTasks.find(x => x.id === taskId) || currentTaskRow;
+  const fail = m => { const b = document.getElementById('cqPanel'); if (b) b.innerHTML = `<div class="cq-head">Client query</div><div class="cq-err">${esc(m)}</div>`; };
+  const { data: ses } = await sbClient.auth.getSession();
+  if (!ses || !ses.session) return fail(cqNoAccess());
+  const cid = await cqConcernId(t);
+  if (!cid) return fail('This task is not linked to a client query.');
+  const { data: q, error } = await sbClient.from('portal_concerns').select(CQ_COLS).eq('id', cid).maybeSingle();
+  if (error || !q) return fail(error ? 'Could not load the client query: ' + error.message : 'Client query not found, or you do not have Client CRM access.');
+  const files = [];
+  for (const f of (Array.isArray(q.attachments) ? q.attachments : [])) {
+    if (!f || !f.path) continue;
+    const { data: u } = await sbClient.storage.from('portal-query-files').createSignedUrl(f.path, 600);
+    files.push({ name: f.name || 'File', type: f.type || '', url: u && u.signedUrl });
   }
-  const q = data.query, files = data.files || [], st = q.status || 'Open';
-  box.innerHTML = `
+  const st = q.status || 'Open', b = document.getElementById('cqPanel'); if (!b) return;
+  b.innerHTML = `
     <div class="cq-head">Client query <span class="cq-pill cq-${esc(st.split(' ')[0])}">Client sees: ${esc(st)}</span></div>
     <div class="cq-sub">${esc(q.client_name || 'Client')}${q.project ? ' · ' + esc(q.project) : ''} · from ${esc(q.raised_by_name || 'client')}</div>
     <div class="cq-files">${files.length ? files.map(f => f.url ? `<a class="cq-file" href="${esc(f.url)}" target="_blank" rel="noopener">${/pdf/i.test(f.type || f.name) ? 'PDF' : 'Photo'} · ${esc(f.name)}</a>` : `<span class="cq-file">${esc(f.name)}</span>`).join('') : '<span class="cq-sub" style="margin:0">No files attached by the client.</span>'}</div>
@@ -5249,14 +5275,28 @@ async function loadClientQueryPanel(taskId) {
     <div class="cq-sub" style="margin-top:8px">When you click <b>Update</b>, your <b>Comments</b> are sent to the client as the reply, the status is shared (Completed = Answered) and the files you upload here are shared with the client.</div>`;
 }
 // After a client-query task is saved: send comments, status and files to the client portal
-async function syncClientQuery(t) {
+async function syncClientQuery(t, comments, workStatus) {
   if (!isClientQueryTask(t)) return;
-  const { data, error } = await sb.functions.invoke('portal-query-reply', { body: { action: 'sync', task_id: t.id } });
-  if (error || !data || !data.ok) {
-    let m = 'Task saved, but the client portal could not be updated.'; try { const j = await error.context.json(); if (j && j.error) m = 'Task saved, but ' + j.error; } catch (e) {}
-    showToast('⚠️ ' + m, 'err'); return;
-  }
-  showToast(data.replied ? '✅ Reply shared with the client' : '✅ Client portal updated', 'ok');
+  const warn = m => showToast('⚠️ Task saved, but ' + m, 'err');
+  try {
+    const { data: ses } = await sbClient.auth.getSession();
+    if (!ses || !ses.session) return warn('the client portal could not be updated. Please sign out and sign in again.');
+    const cid = await cqConcernId(t);
+    if (!cid) return warn('this task is not linked to a client query.');
+    const ws = String(workStatus || t.work_status || '');
+    const status = ws === 'Completed' ? 'Answered' : ws === 'Not Started' ? 'Open' : 'In progress';
+    const { data: list } = await sb.storage.from(STORAGE_BUCKET).list(t.id + '/');
+    const files = (list || []).filter(f => f.name && !f.name.startsWith('.')).map(f => ({
+      name: f.name.replace(/^\d+_/, ''), url: sb.storage.from(STORAGE_BUCKET).getPublicUrl(`${t.id}/${f.name}`).data.publicUrl }));
+    const reply = String(comments == null ? (t.comments || '') : comments).trim().slice(0, 2000);
+    const { data: cur } = await sbClient.from('portal_concerns').select('reply').eq('id', cid).maybeSingle();
+    const upd = { status, reply_files: files };
+    let replied = false;
+    if (reply && reply !== ((cur && cur.reply) || '')) { Object.assign(upd, { reply, replied_by: currentUser.name || currentUser.email, replied_at: new Date().toISOString() }); replied = true; }
+    const { data: done, error } = await sbClient.from('portal_concerns').update(upd).eq('id', cid).select('id');
+    if (error || !done || !done.length) return warn('the client portal could not be updated' + (error ? ': ' + error.message : ' (no Client CRM access).'));
+    showToast(replied ? '✅ Reply shared with the client' : '✅ Client portal updated', 'ok');
+  } catch (e) { warn('the client portal could not be updated.'); }
 }
 (function(){
   if (document.getElementById('cq-style')) return;
@@ -5307,7 +5347,7 @@ async function saveTaskUpdate() {
     const { error: cErr } = await sb.from('tasks').update({ comments: cVal || null }).eq('id', currentTaskRow.id);
     if (cErr) { if (mEl) { mEl.textContent = '❌ ' + cErr.message; mEl.style.color = 'var(--red)'; } return; }
     showToast('✅ Comment saved', 'ok');
-    await syncClientQuery(currentTaskRow);
+    await syncClientQuery(currentTaskRow, cVal, currentTaskRow.work_status);
     closeModal('taskModal');
     if (typeof loadMyTasks === 'function') loadMyTasks();
     return;
@@ -5375,7 +5415,7 @@ if (newTaskDetail) updates.task_detail = newTaskDetail;
 
   const { error } = await sb.from('tasks').update(updates).eq('id', currentTaskRow.id);
   if (error) { msgEl.textContent = '❌ ' + error.message; msgEl.style.color = 'var(--red)'; return; }
-  await syncClientQuery(currentTaskRow);
+  await syncClientQuery(currentTaskRow, comments, status);
 
   // Notify the assigner when the assignee marks the task Completed (skip if assigner = self)
   if (status === 'Completed' && currentTaskRow.assigned_by_email
