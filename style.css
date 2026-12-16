@@ -33,7 +33,7 @@ html, body {
   overflow-x: hidden;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+body{font-family:Manrope,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
 ::-webkit-scrollbar{width:4px;height:4px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:rgba(201,168,76,0.25);border-radius:4px}
@@ -76,7 +76,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 }
 .login-logo{text-align:center;margin-bottom:36px}
 .login-logo .brand{
-  font-family:'DM Serif Display',serif;
+  font-family:'Cormorant Garamond',serif;
   font-size:30px;color:#fff;letter-spacing:1px;
 }
 .login-logo .brand span{color:var(--gold)}
@@ -100,7 +100,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   background:rgba(255,255,255,0.05);
   border:1px solid rgba(255,255,255,0.1);
   border-radius:10px;color:#fff;
-  font-size:14px;font-family:'DM Sans',sans-serif;
+  font-size:14px;font-family:Manrope,sans-serif;
   outline:none;transition:all 0.2s;
 }
 .login-field input:focus{
@@ -114,7 +114,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   background:linear-gradient(135deg,var(--gold),var(--gold2));
   border:none;border-radius:10px;
   color:var(--navy);font-size:14px;font-weight:700;
-  font-family:'DM Sans',sans-serif;cursor:pointer;
+  font-family:Manrope,sans-serif;cursor:pointer;
   margin-top:10px;transition:all 0.2s;letter-spacing:0.3px;
 }
 .login-btn:hover{opacity:0.92;transform:translateY(-1px);box-shadow:0 10px 28px rgba(201,168,76,0.3)}
@@ -144,7 +144,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   border-bottom:1px solid rgba(255,255,255,0.05);
 }
 .sidebar-logo .brand{
-  font-family:'DM Serif Display',serif;
+  font-family:'Cormorant Garamond',serif;
   font-size:19px;color:#fff;
 }
 .sidebar-logo .brand span{color:var(--gold)}
@@ -174,7 +174,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   padding:9px 20px;border:none;background:none;
   color:rgba(255,255,255,0.5);
   font-size:13px;font-weight:500;
-  font-family:'DM Sans',sans-serif;
+  font-family:Manrope,sans-serif;
   cursor:pointer;width:100%;text-align:left;
   border-left:3px solid transparent;transition:all 0.15s;
   position:relative;
@@ -204,7 +204,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   border:1px solid rgba(192,57,43,0.18);
   border-radius:8px;color:#ff8a80;
   font-size:12px;font-weight:600;
-  font-family:'DM Sans',sans-serif;cursor:pointer;transition:all 0.15s;
+  font-family:Manrope,sans-serif;cursor:pointer;transition:all 0.15s;
 }
 .logout-btn:hover{background:rgba(192,57,43,0.22)}
 
@@ -359,7 +359,7 @@ tbody tr:hover{background:#fafbff}
 .btn{
   padding:8px 16px;border-radius:8px;
   font-size:12px;font-weight:600;
-  font-family:'DM Sans',sans-serif;cursor:pointer;
+  font-family:Manrope,sans-serif;cursor:pointer;
   border:1.5px solid;transition:all 0.15s;
   display:inline-flex;align-items:center;gap:6px;
 }
@@ -391,7 +391,7 @@ tbody tr:hover{background:#fafbff}
   width:100%;padding:9px 12px;
   border:1.5px solid var(--border);border-radius:8px;
   font-size:13px;color:var(--text);
-  font-family:'DM Sans',sans-serif;outline:none;background:#fff;
+  font-family:Manrope,sans-serif;outline:none;background:#fff;
   transition:border 0.2s,box-shadow 0.2s;
 }
 .field input:focus,.field select:focus,.field textarea:focus{
@@ -461,7 +461,7 @@ tbody tr:hover{background:#fafbff}
   background:rgba(201,168,76,0.05);
   right:-80px;top:-80px;pointer-events:none;
 }
-.att-time{font-size:40px;font-weight:800;font-family:'DM Serif Display',serif;color:#fff}
+.att-time{font-size:40px;font-weight:800;font-family:'Cormorant Garamond',serif;color:#fff}
 .att-date{font-size:13px;color:rgba(255,255,255,0.55);margin-top:4px}
 .att-status-text{font-size:13px;color:rgba(255,255,255,0.65);margin-top:8px}
 
@@ -546,7 +546,7 @@ tbody tr:hover{background:#fafbff}
   color:var(--navy);padding:7px 14px;border-radius:8px;
   font-size:12px;font-weight:600;cursor:pointer;
   display:inline-flex;align-items:center;gap:6px;
-  font-family:'DM Sans',sans-serif;transition:all 0.15s;
+  font-family:Manrope,sans-serif;transition:all 0.15s;
 }
 .btn-export:hover{background:var(--navy);color:#fff;border-color:var(--navy)}
 
