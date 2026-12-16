@@ -123,10 +123,10 @@ async function loadDailyQuoteWithOverride() {
   const { data: customQuote } = await sb.from('daily_quotes').select('*').eq('quote_date', todayStr).maybeSingle();
 
   if (customQuote) {
-    quoteEl.innerHTML = `"${esc(customQuote.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:'DM Sans',sans-serif;letter-spacing:0.3px">— ${esc(customQuote.author || customQuote.posted_by_name)}</div>`;
+    quoteEl.innerHTML = `"${esc(customQuote.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:Manrope,sans-serif;letter-spacing:0.3px">— ${esc(customQuote.author || customQuote.posted_by_name)}</div>`;
   } else {
     const q = getTodaysQuote();
-    quoteEl.innerHTML = `"${esc(q.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:'DM Sans',sans-serif;letter-spacing:0.3px">— ${esc(q.author)}</div>`;
+    quoteEl.innerHTML = `"${esc(q.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:Manrope,sans-serif;letter-spacing:0.3px">— ${esc(q.author)}</div>`;
   }
 }
 
@@ -4239,10 +4239,10 @@ async function loadCeoDashboard() {
     const todayStrQ = new Date().toISOString().split('T')[0];
     const { data: customQuoteCeo } = await sb.from('daily_quotes').select('*').eq('quote_date', todayStrQ).maybeSingle();
     if (customQuoteCeo) {
-      ceoQuoteEl.innerHTML = `"${esc(customQuoteCeo.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:'DM Sans',sans-serif;letter-spacing:0.3px">— ${esc(customQuoteCeo.author || customQuoteCeo.posted_by_name)}</div>`;
+      ceoQuoteEl.innerHTML = `"${esc(customQuoteCeo.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:Manrope,sans-serif;letter-spacing:0.3px">— ${esc(customQuoteCeo.author || customQuoteCeo.posted_by_name)}</div>`;
     } else {
       const qCeo = getTodaysQuote();
-      ceoQuoteEl.innerHTML = `"${esc(qCeo.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:'DM Sans',sans-serif;letter-spacing:0.3px">— ${esc(qCeo.author)}</div>`;
+      ceoQuoteEl.innerHTML = `"${esc(qCeo.text)}"<div style="font-size:12px;color:var(--gold);font-style:normal;font-weight:600;margin-top:8px;font-family:Manrope,sans-serif;letter-spacing:0.3px">— ${esc(qCeo.author)}</div>`;
     }
   }
 const { count: totalEmp } = await sb.from('employees').select(EMP_COLS,{count:'exact'}).eq('is_active',true).not('role','in','(ceo,hr)');
@@ -4526,7 +4526,7 @@ const overdueFollows = (pendingFollowupsCeo||[]).filter(f => f.next_followup);
 <td style="padding:9px 14px">
   <div style="display:flex;align-items:center;gap:6px">
     <span class="badge ${a.work_type==='WFH'?'b-blue':a.work_type==='On Site'?'b-green':'b-navy'}" style="font-size:10px">${a.work_type||'Office'}</span>
-    <select onchange="updateWorkType('${a.id}',this.value)" style="font-size:10px;padding:2px 4px;border:1px solid var(--border);border-radius:4px;cursor:pointer;font-family:'DM Sans',sans-serif;color:var(--navy)">
+    <select onchange="updateWorkType('${a.id}',this.value)" style="font-size:10px;padding:2px 4px;border:1px solid var(--border);border-radius:4px;cursor:pointer;font-family:Manrope,sans-serif;color:var(--navy)">
       <option value="">Change</option>
       <option value="Office" ${a.work_type==='Office'?'selected':''}>🏢 Office</option>
       <option value="WFH" ${a.work_type==='WFH'?'selected':''}>🏠 WFH</option>
@@ -4778,7 +4778,7 @@ function showEarlyLoginAppreciation() {
       <div class="modal" style="max-width:420px;text-align:center;padding:36px 28px;background:linear-gradient(135deg,var(--navy) 0%,var(--navy2) 100%)">
         <div style="font-size:44px;margin-bottom:14px">🌟</div>
         <div style="font-size:13px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:2px;margin-bottom:12px">Early Bird!</div>
-        <div style="font-size:18px;color:#fff;font-weight:500;line-height:1.6;font-family:'DM Serif Display',serif;font-style:italic;margin-bottom:20px">"${quote}"</div>
+        <div style="font-size:18px;color:#fff;font-weight:500;line-height:1.6;font-family:'Cormorant Garamond',serif;font-style:italic;margin-bottom:20px">"${quote}"</div>
         <button class="btn btn-gold" onclick="closeModal('earlyLoginModal')" style="padding:10px 28px">Let's go! 🚀</button>
       </div>
     </div>
@@ -4975,7 +4975,7 @@ const attRecord = (todayAtt||[]).find(a => a.employee_email === empEmail || a.em
           ${urgentTask && urgentTask.work_status==='Senior Approved' ? `
           <div style="font-size:9px;color:var(--muted);margin-bottom:4px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px">CEO Finalize</div>
           <select onchange="ceoFinalizeTask('${urgentTask.id}',this.value)"
-            style="padding:5px 10px;border:1.5px solid var(--gold);border-radius:6px;font-size:11px;font-family:'DM Sans',sans-serif;cursor:pointer;color:var(--navy);background:#fdf6e3;font-weight:600">
+            style="padding:5px 10px;border:1.5px solid var(--gold);border-radius:6px;font-size:11px;font-family:Manrope,sans-serif;cursor:pointer;color:var(--navy);background:#fdf6e3;font-weight:600">
             <option value="">— Select —</option>
             <option>Finalize with SG</option>
             <option>Finalize with YG</option>
@@ -5170,7 +5170,7 @@ async function openTaskModal(taskId) {
     </div>
     <div id="approval-field" style="margin-bottom:14px;display:none">
       <label style="display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:5px">Approval Type</label>
-<select id="modal-approval" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:'DM Sans',sans-serif;outline:none">
+<select id="modal-approval" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:Manrope,sans-serif;outline:none">
         <option value="">— Select Approval —</option>
         <option value="Approval for SG">Approval for SG</option>
         <option value="Approval for YG">Approval for YG</option>
@@ -5182,7 +5182,7 @@ async function openTaskModal(taskId) {
       <label style="display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:5px">
         ${t._isForwarded ? '📌 Forward To (after your review)' : '📌 Send To (for help/review)'}
       </label>
-      <select id="modal-send-to" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:'DM Sans',sans-serif;outline:none">
+      <select id="modal-send-to" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:Manrope,sans-serif;outline:none">
         <option value="">— Keep with me / No forward —</option>
       </select>
       ${t.pending_with_name?`<div style="margin-top:6px;font-size:11px;color:var(--purple);font-weight:600">📌 Currently with: ${esc(t.pending_with_name)}</div>`:''}
@@ -6001,7 +6001,7 @@ const _lvHtml = leaves.map(l=>({ key: String(l.from_date || '').slice(0,10), htm
 <td style="font-size:12px;color:var(--muted)">${esc(l.reason||'—')}${l.specific_dates ? `<div style="font-size:10.5px;color:var(--amber);font-weight:600;margin-top:3px">📅 ${esc(l.specific_dates)}</div>` : ''}</td>
     <td>${l.attachment_url ? l.attachment_url.split(',').map((url,idx) => `<a href="${url.trim()}" target="_blank" style="font-size:11px;color:var(--blue);display:block">📎 File ${idx+1}</a>`).join('') : '<span style="color:var(--muted);font-size:11px">—</span>'}</td>
     <td>${leaveBadge(l.status)}${(_probEnd && String(l.from_date).slice(0,10) < _probEnd)?`<div style="margin-top:3px"><span class="badge b-amber" style="font-size:9px" title="Taken during probation — unpaid (deducted)">🟡 Probation</span></div>`:''}</td>
-    <td>${l.status==='Pending'?`<button onclick="cancelLeave('${l.id}')" style="background:#fdf0ee;color:var(--red);border:1px solid var(--red-bg);border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:'DM Sans',sans-serif">Cancel</button>`:'—'}</td>
+    <td>${l.status==='Pending'?`<button onclick="cancelLeave('${l.id}')" style="background:#fdf0ee;color:var(--red);border:1px solid var(--red-bg);border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:Manrope,sans-serif">Cancel</button>`:'—'}</td>
   </tr>` }));
   tbody.innerHTML = _lvHtml.concat(_absHtml).sort((x, y) => y.key.localeCompare(x.key)).map(r => r.html).join('');
   // Show Attachment / Action columns only when some row actually uses them
@@ -6159,7 +6159,7 @@ const now = new Date().toISOString();
     const reactHtml = emojis.map(e=>{
       const count = counts[e]||0;
       const active = myR.includes(e);
-      return `<button onclick="toggleReaction('${n.id}','${e}')" style="background:${active?'var(--gold)':'#f1f3f7'};border:1.5px solid ${active?'var(--gold)':'var(--border)'};border-radius:20px;padding:4px 10px;cursor:pointer;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:600;color:${active?'var(--navy)':'var(--muted)'};transition:all 0.15s">
+      return `<button onclick="toggleReaction('${n.id}','${e}')" style="background:${active?'var(--gold)':'#f1f3f7'};border:1.5px solid ${active?'var(--gold)':'var(--border)'};border-radius:20px;padding:4px 10px;cursor:pointer;font-size:13px;font-family:Manrope,sans-serif;font-weight:600;color:${active?'var(--navy)':'var(--muted)'};transition:all 0.15s">
         ${e}${count>0?` <span style="font-size:11px">${count}</span>`:''}
       </button>`;
     }).join('');
@@ -6175,7 +6175,7 @@ const now = new Date().toISOString();
           <span>🕐 ${new Date(n.created_at).toLocaleDateString('en-IN')}</span>
           <span>🎯 ${esc(n.target)}</span>
         </div>
-        ${currentUser.role==='ceo'||currentUser.role==='manager'?`<button onclick="deleteNotice('${n.id}')" style="background:#fdf0ee;color:var(--red);border:1px solid var(--red-bg);border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:'DM Sans',sans-serif">🗑️ Delete</button>`:''}
+        ${currentUser.role==='ceo'||currentUser.role==='manager'?`<button onclick="deleteNotice('${n.id}')" style="background:#fdf0ee;color:var(--red);border:1px solid var(--red-bg);border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:Manrope,sans-serif">🗑️ Delete</button>`:''}
       </div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
         ${reactHtml}
@@ -8004,7 +8004,7 @@ async function openTicketDetail(ticketId) {
       <!-- Add Comment -->
       ${t.status!=='Closed'?`
       <div>
-        <textarea id="new-comment" placeholder="Add a comment..." style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:8px;font-family:'DM Sans',sans-serif;font-size:13px;resize:vertical;min-height:70px;outline:none"></textarea>
+        <textarea id="new-comment" placeholder="Add a comment..." style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:8px;font-family:Manrope,sans-serif;font-size:13px;resize:vertical;min-height:70px;outline:none"></textarea>
         <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
           <button class="btn btn-gold btn-sm" onclick="addTicketComment('${t.id}', false)">💬 Add Comment</button>
           ${isCEO?`<button class="btn btn-outline btn-sm" onclick="addTicketComment('${t.id}', true)">🔒 Internal Note</button>`:''}
@@ -9891,7 +9891,7 @@ async function openCeoTaskUpdateModal(taskId) {
       + '</div>'
       + '<div id="approval-field" style="margin-bottom:14px;display:none">'
       + '<label style="display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:5px">Approval Type</label>'
-      + '<select id="modal-approval" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:DM Sans,sans-serif;outline:none">'
+      + '<select id="modal-approval" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:Manrope,sans-serif;outline:none">'
       + '<option value="">— Select Approval —</option>'
       + '<option value="Approval for SG">Approval for SG</option>'
       + '<option value="Approval for YG">Approval for YG</option>'
@@ -14001,10 +14001,11 @@ function printAuditReport(id) {
 
   const w = window.open('', '_blank');
   w.document.write(`<!DOCTYPE html><html><head><title>Vastu Audit — ${e2(r.ref_id || '')}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
   <style>
     @page{margin:14mm}
     *{box-sizing:border-box}
-    body{font-family:'Segoe UI',Arial,sans-serif;color:#1a2340;max-width:760px;margin:auto;padding:10px;font-size:12px}
+    body{font-family:Manrope,'Segoe UI',Arial,sans-serif;color:#1a2340;max-width:760px;margin:auto;padding:10px;font-size:12px}
     .hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #c9a227;padding-bottom:12px;margin-bottom:6px}
     .brand{font-size:22px;font-weight:800;color:#1a2340;letter-spacing:0.5px}
     .brand span{color:#c9a227}
