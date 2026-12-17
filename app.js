@@ -2096,6 +2096,31 @@ function locLinksHtml(loc, compact) {
   }).join('');
 }
 
+// Add Meeting: the same form with only the fields a meeting needs
+function avgMeetingMode() {
+  const fieldOf = id => { const el = document.getElementById(id); return el ? el.closest('.field') : null; };
+  const hide = id => { const f = fieldOf(id); if (f) f.style.display = 'none'; };
+  const label = (id, t, ph) => { const f = fieldOf(id), l = f && f.querySelector('label'), el = document.getElementById(id); if (l) l.textContent = t; if (ph && el) el.placeholder = ph; };
+  ['avg-subproject-search', 'avg-layout-date', 'avg-city', 'avg-restype', 'avg-family', 'avg-contact-phone', 'avg-location', 'avg-reference',
+   'avg-suggestions', 'avg-photo-cam', 'avg-billing-status', 'avgRecordBtn', 'avg-drone-url', 'avg-drone-caption'].forEach(hide);
+  label('avg-project-search', 'Projects discussed (optional)');
+  label('avg-cal', 'Meeting date *');
+  label('avg-by-list', 'Attended by (our team) *');
+  label('avg-assign-list', 'Assign follow-up to (optional)');
+  label('avg-contact', 'Client side attendees', 'e.g. Sahil Dhingra, Ujjwal Gupta');
+  label('avg-discussion', 'Discussion / Agenda', 'What was discussed...');
+  label('avg-pointers', 'Decisions & action points', 'What was decided, who does what...');
+  label('avgFile', 'MOM file (optional)');
+  label('avg-onedrive-link', 'Or MOM link (optional)');
+  const tf = fieldOf('avg-type');
+  if (tf) {
+    document.getElementById('avg-type').value = 'Meeting'; tf.style.display = 'none';
+    tf.insertAdjacentHTML('afterend', `<div class="field"><label>Meeting mode *</label><select id="avg-meet-mode">
+        <option>At client office</option><option>At our office</option><option>Online (Zoom / Meet)</option><option>Phone call</option></select></div>
+      <div class="field"><label>Next follow-up date</label><input type="date" id="avg-meet-fu"></div>`);
+  }
+  const sv = document.querySelector('#addVisitGlobalModal .modal-actions .btn-gold'); if (sv) sv.textContent = '💾 Save Meeting';
+}
 function openAddVisitEmpGlobal(kind) {
   window._avgPhotoFiles = [];
   document.body.insertAdjacentHTML('beforeend', `
@@ -2135,7 +2160,7 @@ function openAddVisitEmpGlobal(kind) {
   </div>
   <input id="avg-subproject-new" placeholder="+ Add a new sub project (if not listed above)" style="margin-top:8px">
 </div>
-          <div class="field" style="grid-column:1/-1"><label>Visit Date(s) — calendar se ek ya zyada dates chuno</label>
+          <div class="field" style="grid-column:1/-1"><label>Visit date(s): pick one or more dates on the calendar</label>
             <div id="avg-cal" style="border:1.5px solid var(--border);border-radius:8px;padding:10px;background:#fff;max-width:300px"></div>
             <div id="avg-date-chips" style="margin-top:8px"></div>
           </div>
@@ -2198,7 +2223,7 @@ function openAddVisitEmpGlobal(kind) {
             <input type="file" id="avg-photo-cam" accept="image/*" capture="environment" style="display:none" onchange="avgAddPhotos(this.files);this.value=''">
             <input type="file" id="avg-photo-gal" accept="image/*" multiple style="display:none" onchange="avgAddPhotos(this.files);this.value=''">
             <div id="avgPhotoPreview" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px"></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px">Take Photo se ek-ek karke add karo (retake ke liye × se hatao), ya Gallery se multiple</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px">Add photos one at a time with Take Photo (remove with × to retake), or pick several from Gallery</div>
           </div>
           <div class="field" style="grid-column:1/-1;background:#fff8e6;border:1px solid #f0d98c;border-radius:8px;padding:10px 12px">
             <label style="margin:0;font-weight:600">🧾 Billing Status</label>
@@ -2214,7 +2239,7 @@ function openAddVisitEmpGlobal(kind) {
             <label>🎙️ Voice Notes (Optional)</label>
             <div id="avgVoiceList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
             <button type="button" class="btn btn-outline btn-sm" id="avgRecordBtn" onclick="toggleVoiceRecording('avg')">🎙️ Record Voice Note</button>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px">Jaldi mein ho to bol kar record karo, jisko task assign hoga woh sun sakega</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px">Short on time? Record a voice note. Whoever gets the task can listen to it.</div>
           </div>
           <div class="field" style="grid-column:1/-1"><label>Upload Report File (Optional)</label>
             <div class="upload-zone" onclick="document.getElementById('avgFile').click()">
@@ -2246,6 +2271,8 @@ function openAddVisitEmpGlobal(kind) {
   const _tt = new Date(); const _pp = n => String(n).padStart(2,'0');
   window._avgDates.add(`${_tt.getFullYear()}-${_pp(_tt.getMonth()+1)}-${_pp(_tt.getDate())}`);
   renderAvgCal(_tt.getFullYear(), _tt.getMonth());
+  window._avgKind = kind || 'Site Visit';
+  if (kind === 'Meeting') avgMeetingMode();
 sbClient.from('clients').select('id, name, company_name, city, phone').order('name').then(({ data }) => {
     window._avgAllClients = data || [];
     const dl = document.getElementById('avgClientList');
@@ -3488,6 +3515,10 @@ async function saveVisitGlobal() {
   const newProjectTyped = document.getElementById('avg-project-new').value.trim();
   let projectsToProcess = [...(window._avgSelectedProjects || [])];
   if (newProjectTyped) projectsToProcess.push(newProjectTyped);
+  const _isMeet = window._avgKind === 'Meeting';
+  const _meetMode = _isMeet && document.getElementById('avg-meet-mode') ? document.getElementById('avg-meet-mode').value : '';
+  const _meetFu = _isMeet && document.getElementById('avg-meet-fu') ? document.getElementById('avg-meet-fu').value : '';
+  if (!projectsToProcess.length && _isMeet) projectsToProcess = ['General'];
   if (!projectsToProcess.length) {
     showToast('⚠️ Please select a project or type a new one', 'warn');
     return;
@@ -3502,9 +3533,9 @@ const selectedAssignees = window._avgSelectedAssignees || [];
   const visitedBy = (window._avgSelectedVisitors || []).join(', ');
 if (!visitedBy) { showToast('⚠️ Select at least one visitor', 'warn'); return; }
   const city = document.getElementById('avg-city').value;
-  if (!city) { showToast('⚠️ City is required', 'warn'); return; }
+  if (!city && !_isMeet) { showToast('⚠️ City is required', 'warn'); return; }
   const restype = document.getElementById('avg-restype').value;
-if (!restype) { showToast('⚠️ Project type is required', 'warn'); return; }
+if (!restype && !_isMeet) { showToast('⚠️ Project type is required', 'warn'); return; }
   const familyDetails = document.getElementById('avg-family').value.trim();
   const visitType = document.getElementById('avg-type').value;
   let discussion = document.getElementById('avg-discussion').value.trim();
@@ -3587,10 +3618,11 @@ remarks: document.getElementById('avg-remarks').value.trim(),
         voice_notes: voiceNoteUrls,
         photos: photoUrls,
         pointers: pointers || null,
+        next_steps: _isMeet && _meetFu ? 'Follow-up on ' + _meetFu : null,
         drone_shoot_url: document.getElementById('avg-drone-url').value.trim() || null,
         drone_shoot_caption: document.getElementById('avg-drone-caption').value.trim() || null,
-        city: city,
-        residential_type: restype,
+        city: city || null,
+        residential_type: restype || null,
         family_details: familyDetails || null,
         contact_person: document.getElementById('avg-contact').value.trim() || null,
         contact_phone: (document.getElementById('avg-contact-phone') ? document.getElementById('avg-contact-phone').value.trim() : '') || null,
@@ -3636,6 +3668,16 @@ trackerPayload.record_type = visitType === 'Site Visit' ? 'Site Visit' : visitTy
         trackerPayload.comments = suggestions || null;
       }
 
+      if (_isMeet) {
+        // A meeting in the tracker: done, with its mode, discussion and decisions
+        trackerPayload.tracker_status = 'Completed';
+        trackerPayload.billing_status = 'Nil';
+        trackerPayload.site_visit_date = visitDate;
+        trackerPayload.record_type = 'Meeting';
+        trackerPayload.num_visits = 'Meeting · ' + _meetMode;
+        if (isSignatureGlobal) { trackerPayload.sayash_observation = discussion || null; trackerPayload.vastu_points_raised = pointers || null; }
+        else trackerPayload.recommendation = [discussion, pointers].filter(Boolean).join('\n') || null;
+      }
       let linkedRecordId = null;
       // One tracker record per project, so the client sees the visit under each project
       const _trkProjects = (currentProject === 'Multiple Projects') ? projectsToProcess : [currentProject];
@@ -3687,10 +3729,24 @@ if (_isFirstDate && visitType === 'Site Visit') for (const em of assigneeMatches
     }
   }
 
+  // Meeting follow-up: a task for each person chosen, due on the follow-up date
+  if (_isMeet && _meetFu) for (const em of assigneeMatches) {
+    _taskCreated = true;
+    await sb.from('tasks').insert({
+      project: clientName,
+      task_detail: `Meeting follow-up — ${clientName} / ${projectsToProcess.join(', ')}${visitDates[0] ? ' (meeting ' + fmtDate(visitDates[0]) + ')' : ''}`,
+      assigned_to_email: em.email.toLowerCase(), assigned_to_name: em.name,
+      assigned_by_email: currentUser.email, assigned_by_name: currentUser.name,
+      start_date: new Date().toISOString().split('T')[0], end_date: _meetFu,
+      work_status: 'Not Started', ceo_approval: 'Pending', linked_client_id: clientId,
+      file_url: attachmentUrl, file_name: avgFile ? avgFile.name : (attachmentUrl ? 'MOM link' : null),
+    });
+    await createNotification(em.email.toLowerCase(), '📋 New task — Meeting follow-up', `${clientName} — follow up by ${fmtDate(_meetFu)}`, 'Task', null);
+  }
 if (selectedAssignees.length && !assigneeMatches.length) {
     showToast('⚠️ Task not created — no employee was selected', 'warn');
   }
-  if (selectedAssignees.length && assigneeMatches.length && visitType !== 'Site Visit') {
+  if (selectedAssignees.length && assigneeMatches.length && visitType !== 'Site Visit' && !_isMeet) {
     showToast('ℹ️ Report task is created only for "Site Visit" — none created for ' + visitType, 'warn');
   }
   if (skippedDupes.length) {
@@ -3699,7 +3755,7 @@ if (selectedAssignees.length && !assigneeMatches.length) {
   if (allErrors.length) {
     showToast('⚠️ Some entries failed:  ' + allErrors.join(', '), 'warn');
   } else if (!skippedDupes.length) {
-    showToast('✅ Site visit(s) saved' + (_taskCreated ? ' & task(s) assigned!' : '!'), 'ok');
+    showToast((_isMeet ? '✅ Meeting saved' : '✅ Site visit(s) saved') + (_taskCreated ? ' & task(s) assigned!' : '!'), 'ok');
   } else {
     showToast('✅ Saved — duplicates skipped', 'ok');
   }
