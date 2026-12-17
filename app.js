@@ -1586,9 +1586,12 @@ async function loadClientVisitsAll() {
       <input type="date" id="svDateFilter" onchange="applySvFilters()" style="padding:9px 12px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:13px;background:#fff">
       <button type="button" class="btn btn-outline btn-sm" onclick="clearSvFilters()">Clear</button>
     </div>
-    <div style="display:flex;justify-content:flex-end;margin-bottom:16px">
+    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px">
+      <div id="svKindTabs" style="display:flex;gap:6px;background:#f1f3f8;padding:4px;border-radius:999px"></div>
+      <div>
       <button class="btn btn-outline" style="margin-right:8px" onclick="openAddVisitEmpGlobal('Meeting')">🤝 Add Meeting</button>
       <button class="btn btn-gold" onclick="openAddVisitEmpGlobal()">➕ Add Site Visit</button>
+      </div>
     </div>
     <div id="clientVisitsList"></div>
   `;
@@ -1679,7 +1682,17 @@ async function loadClientVisitsAll() {
     const visitors = [...new Set(data.flatMap(v => (v.visited_by || '').split(',').map(n => n.trim()).filter(Boolean)))].sort();
     vfSel.innerHTML = '<option value="">All visitors</option>' + visitors.map(n => `<option>${esc(n)}</option>`).join('');
   }
-  renderClientVisits(data, false);
+  applySvFilters();
+}
+// Site visits and meetings shown separately: meetings are entries of type Meeting, Head Office, Telephonic or Mail / Zoom
+window._svKind = window._svKind || 'visit';
+function svIsMeeting(v){ return /meeting|head\s*office|telephon|mail|zoom|online|phone/i.test(String(v.visit_type || '')); }
+function setSvKind(k){ window._svKind = k; applySvFilters(); }
+function renderSvTabs(list){
+  const el = document.getElementById('svKindTabs'); if (!el) return;
+  const nM = list.filter(svIsMeeting).length, nV = list.length - nM;
+  const b = (k, t, n) => `<button type="button" onclick="setSvKind('${k}')" style="border:0;border-radius:999px;padding:7px 16px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;${window._svKind === k ? 'background:var(--navy);color:#fff' : 'background:transparent;color:var(--muted)'}">${t} <span style="opacity:.8">${n}</span></button>`;
+  el.innerHTML = b('visit', '🏗️ Site Visits', nV) + b('meet', '🤝 Meetings', nM);
 }
 
 function renderClientVisits(list, expand){
@@ -1757,6 +1770,8 @@ function applySvFilters(){
   if (vf) list = list.filter(v => (v.visited_by || '').split(',').map(n => n.trim()).includes(vf));
   if (df) list = list.filter(v => toISO(v.visit_date) === df);
   if (q) list = list.filter(v => `${v.clients?.name||''} ${v.project_name||''} ${v.sub_project_name||''} ${v.visited_by||''} ${v.location||''} ${v.discussion||''} ${v.suggestions||''} ${v.reference||''} ${v._contact||''}`.toLowerCase().includes(q));
+  renderSvTabs(list);
+  list = list.filter(v => window._svKind === 'meet' ? svIsMeeting(v) : !svIsMeeting(v));
   renderClientVisits(list, !!(q || cf || df || vf));
 }
 function clearSvFilters(){
@@ -1764,7 +1779,7 @@ function clearSvFilters(){
   const b=document.getElementById('svClientFilter'); if(b) b.value='';
   const c=document.getElementById('svDateFilter'); if(c) c.value='';
   const d=document.getElementById('svVisitorFilter'); if(d) d.value='';
-  renderClientVisits(window._svAll || [], false);
+  applySvFilters();
 }
 async function openEditSiteVisit(visitId) {
   const { data: v, error } = await sbClient.from('site_visits').select('*, clients(name)').eq('id', visitId).single();
