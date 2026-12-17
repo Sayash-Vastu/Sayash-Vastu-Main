@@ -1703,7 +1703,9 @@ function renderClientVisits(list, expand){
   });
   const parseD = d => { if(!d) return 0; const p = (d.includes('-') && d.split('-')[0].length<=2) ? d.split('-').reverse().join('-') : d; return new Date(p).getTime() || 0; };
   const clientKeys = Object.keys(groups).sort((a,b) => Math.max(...groups[b].map(v=>parseD(v.visit_date))) - Math.max(...groups[a].map(v=>parseD(v.visit_date))));
-  const th = ['Client','Project','Date','Type','Visited By','Location','Reference','Description','Contact Person','Action'].map(h=>`<th style="position:sticky;top:0;z-index:2;background:#f8f9fc;padding:10px 14px;text-align:left;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase">${h}</th>`).join('');
+  const _meet = window._svKind === 'meet', _unit = _meet ? 'meeting' : 'visit';
+  const th = (_meet ? ['Client','Projects discussed','Date','Mode','Attended by','Client attendees','Discussion','Decisions','Next follow-up','Action']
+                    : ['Client','Project','Date','Type','Visited By','Location','Reference','Description','Contact Person','Action']).map(h=>`<th style="position:sticky;top:0;z-index:2;background:#f8f9fc;padding:10px 14px;text-align:left;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase">${h}</th>`).join('');
   let body = '';
   clientKeys.forEach((ck, gi) => {
     const visits = groups[ck].slice().sort((a,b)=>parseD(b.visit_date)-parseD(a.visit_date));
@@ -1712,11 +1714,29 @@ function renderClientVisits(list, expand){
       <tr class="grp-head" data-key="${gkey}" onclick="toggleGrp('${gkey}')" style="cursor:pointer;background:#f4f6fb;border-bottom:1px solid var(--border)">
         <td colspan="10" style="padding:11px 14px;font-weight:700;color:var(--navy)">
           <span id="caret-${gkey}" style="display:inline-block;width:14px">${expand?'▾':'▸'}</span>${esc(ck)}
-          <span class="badge b-blue" style="margin-left:8px">${visits.length} visit${visits.length>1?'s':''}</span>
+          <span class="badge b-blue" style="margin-left:8px">${visits.length} ${_unit}${visits.length>1?'s':''}</span>
           <span style="color:var(--muted);font-weight:500;font-size:11px;margin-left:8px">latest: ${fmtDate(visits[0].visit_date)}</span>
         </td>
       </tr>`;
+    const _cut = (t, n) => t ? esc(String(t).substring(0, n)) + (String(t).length > n ? '...' : '') : '-';
     visits.forEach(v => {
+      if (_meet) {
+        const _mode = (v.location && /office|online|zoom|meet|phone/i.test(v.location)) ? v.location : (v.visit_type || 'Meeting');
+        body += `
+        <tr class="grp-row" data-grp="${gkey}" style="display:${expand?'':'none'};border-bottom:1px solid #f5f6fa">
+          <td style="padding:9px 14px;font-weight:600;color:var(--navy)">${esc(v.clients?.name||'-')}</td>
+          <td style="padding:9px 14px;color:var(--muted)">${esc(v.project_name||'-')}${v.sub_project_name ? ' / ' + esc(v.sub_project_name) : ''}</td>
+          <td style="padding:9px 14px">${fmtDate(v.visit_date)}</td>
+          <td style="padding:9px 14px"><span class="badge b-navy" style="font-size:10px">${esc(_mode)}</span></td>
+          <td style="padding:9px 14px"><span class="badge b-blue">${esc(v.visited_by||'-')}</span></td>
+          <td style="padding:9px 14px;max-width:180px">${v.contact_person || v._contact ? esc(v.contact_person || v._contact) : '-'}</td>
+          <td style="padding:9px 14px;max-width:220px">${_cut(v.discussion || v.remarks, 60)}</td>
+          <td style="padding:9px 14px;max-width:200px">${_cut(v.pointers, 50)}</td>
+          <td style="padding:9px 14px;white-space:nowrap">${v.next_steps ? esc(String(v.next_steps).replace(/^Follow-up on\s*/i, '')) : '-'}</td>
+          <td style="padding:9px 14px;white-space:nowrap"><button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openEditSiteVisit('${v.id}')" style="margin-right:6px">✏️</button><button class="btn btn-sm" onclick="event.stopPropagation();deleteSiteVisitGlobal('${v.id}')" style="background:#fdf0ee;color:var(--red);border:1px solid #f5c6c0">🗑️</button></td>
+        </tr>`;
+        return;
+      }
       body += `
         <tr class="grp-row" data-grp="${gkey}" style="display:${expand?'':'none'};border-bottom:1px solid #f5f6fa">
           <td style="padding:9px 14px;font-weight:600;color:var(--navy)">${esc(v.clients?.name||'-')}</td>
@@ -3625,7 +3645,7 @@ visit_date: visitDate,
         layout_received_date: document.getElementById('avg-layout-date').value || null,
         visited_by: visitedBy,
         assigned_to: assignedToName,
-        location: location,
+        location: _isMeet ? _meetMode : location,
         discussion: discussion,
         suggestions: suggestions,
         reference: document.getElementById('avg-reference').value.trim() || null,
