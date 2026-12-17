@@ -3711,12 +3711,14 @@ trackerPayload.record_type = visitType === 'Site Visit' ? 'Site Visit' : visitTy
         trackerPayload.site_visit_date = visitDate;
         trackerPayload.record_type = 'Meeting';
         trackerPayload.num_visits = 'Meeting · ' + _meetMode;
+        trackerPayload.projects_discussed = projectsToProcess.filter(p => p && p !== 'General');
         if (isSignatureGlobal) { trackerPayload.sayash_observation = discussion || null; trackerPayload.vastu_points_raised = pointers || null; }
         else trackerPayload.recommendation = [discussion, pointers].filter(Boolean).join('\n') || null;
       }
       let linkedRecordId = null;
       // One tracker record per project, so the client sees the visit under each project
-      const _trkProjects = (currentProject === 'Multiple Projects') ? projectsToProcess : [currentProject];
+      // A meeting is one tracker record: under its project, or "General" when several sites were discussed (the sites go in projects_discussed)
+      const _trkProjects = _isMeet ? [projectsToProcess.length === 1 ? projectsToProcess[0] : 'General'] : (currentProject === 'Multiple Projects') ? projectsToProcess : [currentProject];
       // Use the project name already in the tracker ("PROJECT- CITY 93" -> "CITY-93"), so the visit lands in the right project
       const { data: _exProj } = await sbClient.from('project_records').select('project_name').eq('client_id', clientId);
       const _pKey = s => String(s || '').replace(/^\s*project\s*-?\s*/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
