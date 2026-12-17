@@ -3668,7 +3668,8 @@ let trackerPayload = {
         client_id: clientId,
         project_name: currentProject,
         sub_project_name: currentSubProject,
-        tracker_status: 'Pending',
+        // done visits and meetings are Completed straight away; a visit punched for a future date stays Pending until that day
+        tracker_status: (visitDate && visitDate > new Date().toISOString().slice(0, 10)) ? 'Pending' : 'Completed',
         hyperlink: attachmentUrl,
         assigned_to_name: assignedToName || null,
         city: city,
