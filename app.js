@@ -1587,6 +1587,7 @@ async function loadClientVisitsAll() {
       <button type="button" class="btn btn-outline btn-sm" onclick="clearSvFilters()">Clear</button>
     </div>
     <div style="display:flex;justify-content:flex-end;margin-bottom:16px">
+      <button class="btn btn-outline" style="margin-right:8px" onclick="openAddVisitEmpGlobal('Meeting')">🤝 Add Meeting</button>
       <button class="btn btn-gold" onclick="openAddVisitEmpGlobal()">➕ Add Site Visit</button>
     </div>
     <div id="clientVisitsList"></div>
@@ -2095,12 +2096,12 @@ function locLinksHtml(loc, compact) {
   }).join('');
 }
 
-function openAddVisitEmpGlobal() {
+function openAddVisitEmpGlobal(kind) {
   window._avgPhotoFiles = [];
   document.body.insertAdjacentHTML('beforeend', `
     <div class="modal-overlay open" id="addVisitGlobalModal">
       <div class="modal">
-        <div class="modal-title">🏗️ Add Site Visit</div>
+        <div class="modal-title">${kind === 'Meeting' ? '🤝 Add Meeting' : '🏗️ Add Site Visit'}</div>
         <div class="form-grid cols-2">
 <div class="field" style="grid-column:1/-1;position:relative"><label>Client *</label>
             <input id="avg-client" placeholder="Type or select client..." autocomplete="off" oninput="avgClientFilter()" onfocus="avgClientFilter()" onblur="setTimeout(avgClientHide,200)">
@@ -2152,7 +2153,7 @@ function openAddVisitEmpGlobal() {
 <div class="field"><label>Type</label>
             <select id="avg-type">
               <option>Site Visit</option>
-              <option>Meeting</option>
+              <option${kind === 'Meeting' ? ' selected' : ''}>Meeting</option>
               <option>Head Office</option>
               <option>Telephonic</option>
               <option>Mail / Zoom</option>
