@@ -1702,7 +1702,8 @@ function renderClientVisits(list, expand){
     (groups[key] = groups[key] || []).push(v);
   });
   const parseD = d => { if(!d) return 0; const p = (d.includes('-') && d.split('-')[0].length<=2) ? d.split('-').reverse().join('-') : d; return new Date(p).getTime() || 0; };
-  const clientKeys = Object.keys(groups).sort((a,b) => Math.max(...groups[b].map(v=>parseD(v.visit_date))) - Math.max(...groups[a].map(v=>parseD(v.visit_date))));
+  // clients A to Z (inside each client, newest first)
+  const clientKeys = Object.keys(groups).sort((a,b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
   const _meet = window._svKind === 'meet', _unit = _meet ? 'meeting' : 'visit';
   const th = (_meet ? ['Client','Projects discussed','Date','Mode','Attended by','Client attendees','Discussion','Decisions','Next follow-up','Action']
                     : ['Client','Project','Date','Type','Visited By','Location','Reference','Description','Contact Person','Action']).map(h=>`<th style="position:sticky;top:0;z-index:2;background:#f8f9fc;padding:10px 14px;text-align:left;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase">${h}</th>`).join('');
