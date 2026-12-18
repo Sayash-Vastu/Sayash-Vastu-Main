@@ -1278,6 +1278,50 @@ async function _clientCrmSignIn(email, pass) {
   } catch (e) { console.warn('Client CRM sign-in error', e); return false; }
 }
 
+// Client CRM connection check: refreshes an old session; false = the user must reconnect
+async function clientCrmReady() {
+  try {
+    const { data } = await sbClient.auth.getSession();
+    const ses = data && data.session;
+    if (ses && ses.expires_at && ses.expires_at * 1000 > Date.now() + 30000) return true;
+    if (ses) {
+      const { data: r, error } = await sbClient.auth.refreshSession();
+      if (!error && r && r.session) return true;
+    }
+  } catch (e) { console.warn('Client CRM session check failed', e); }
+  return false;
+}
+// Shown in place of a list when the Client CRM connection has expired: reconnect without signing out
+function showCrmReconnect(targetId, retry, msg) {
+  const box = document.getElementById(targetId); if (!box) return;
+  window._crmRetry = retry;
+  box.innerHTML = `<div class="panel" style="padding:24px;text-align:center">
+    <div style="font-weight:700;margin-bottom:6px">Client CRM connection has expired</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:14px">Enter your portal password to reconnect. You will stay signed in.${msg ? '<br><span style="font-size:11px">' + esc(msg) + '</span>' : ''}</div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <input type="password" id="crmReconnPass" placeholder="Password" autocomplete="current-password" style="padding:10px 14px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:13px;min-width:220px" onkeydown="if(event.key==='Enter')crmReconnect()">
+      <button type="button" class="btn btn-gold" id="crmReconnBtn" onclick="crmReconnect()">Reconnect</button>
+    </div>
+    <div id="crmReconnMsg" style="font-size:12px;color:var(--red);margin-top:8px"></div>
+  </div>`;
+}
+async function crmReconnect() {
+  const inp = document.getElementById('crmReconnPass'), btn = document.getElementById('crmReconnBtn'), m = document.getElementById('crmReconnMsg');
+  const pass = inp ? inp.value : '';
+  if (!pass) { if (m) m.textContent = 'Please enter your password.'; return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; }
+  const ok = await _clientCrmSignIn(String(currentUser.email || '').toLowerCase(), pass);
+  if (!ok) {
+    if (m) m.textContent = 'Could not reconnect. Please check the password and try again.';
+    if (btn) { btn.disabled = false; btn.textContent = 'Reconnect'; }
+    return;
+  }
+  currentUser.cc_ok = true;
+  try { localStorage.setItem('sv_user', JSON.stringify(currentUser)); } catch (e) {}
+  showToast('✅ Client CRM reconnected', 'ok');
+  if (typeof window._crmRetry === 'function') window._crmRetry();
+}
+
 async function doLogout() {
   const _tok = sessionToken();
   const _wait = ms => new Promise(r => setTimeout(r, ms));
@@ -1595,7 +1639,9 @@ async function loadClientVisitsAll() {
     </div>
     <div id="clientVisitsList"></div>
   `;
-  const { data } = await sbClient.from('site_visits').select('*, clients(name)').order('visit_date', { ascending: false });
+  if (!(await clientCrmReady())) { showCrmReconnect('clientVisitsList', loadClientVisitsAll); return; }
+  const { data, error: _svErr } = await sbClient.from('site_visits').select('*, clients(name)').order('visit_date', { ascending: false });
+  if (_svErr) { showCrmReconnect('clientVisitsList', loadClientVisitsAll, _svErr.message); return; }
   // Ensure correct date-wise sorting (parses actual date, newest first)
   if (data && data.length) {
     data.sort((a, b) => {
