@@ -9660,8 +9660,9 @@ async function loadBirthdaySection() {
   {
     for (const emp of bdays) {
       const _bTitle = `🎂 Happy Birthday, ${emp.name}!`;
-      const { data: _bExisting } = await sb.from('notifications').select('id').eq('to_email', emp.email).eq('title', _bTitle).gte('created_at', _bToday).limit(1);
-      if (_bExisting && _bExisting.length) continue;   // already wished today — skip email + notification
+      // Claim today's wish in the database: only the first browser gets true, so it is sent exactly once (India date)
+      const { data: _bClaim, error: _bErr } = await sb.rpc('claim_birthday_wish', { p_email: emp.email });
+      if (_bErr || _bClaim !== true) continue;   // already wished today (or the check failed) — skip email + notification
       await sendEmail(
         emp.email,
         emp.name,
