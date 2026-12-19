@@ -1281,11 +1281,11 @@ async function _clientCrmSignIn(email, pass) {
 // Client CRM connection check: refreshes an old session; false = the user must reconnect
 async function clientCrmReady() {
   try {
-    const { data } = await sbClient.auth.getSession();
+    const { data } = await _crmTimeout(sbClient.auth.getSession(), 5000);
     const ses = data && data.session;
     if (ses && ses.expires_at && ses.expires_at * 1000 > Date.now() + 30000) return true;
     if (ses) {
-      const { data: r, error } = await sbClient.auth.refreshSession();
+      const { data: r, error } = await _crmTimeout(sbClient.auth.refreshSession(), 8000);
       if (!error && r && r.session) return true;
     }
   } catch (e) { console.warn('Client CRM session check failed', e); }
@@ -1640,7 +1640,10 @@ async function loadClientVisitsAll() {
     <div id="clientVisitsList"></div>
   `;
   if (!(await clientCrmReady())) { showCrmReconnect('clientVisitsList', loadClientVisitsAll); return; }
-  const { data, error: _svErr } = await sbClient.from('site_visits').select('*, clients(name)').order('visit_date', { ascending: false });
+  let data, _svErr;
+  try {
+    ({ data, error: _svErr } = await _crmTimeout(sbClient.from('site_visits').select('*, clients(name)').order('visit_date', { ascending: false }), 15000));
+  } catch (e) { _svErr = e; }
   if (_svErr) { showCrmReconnect('clientVisitsList', loadClientVisitsAll, _svErr.message); return; }
   // Ensure correct date-wise sorting (parses actual date, newest first)
   if (data && data.length) {
@@ -13260,7 +13263,15 @@ window.addEventListener('load', function() {
 // ═══════════════════════════════════════════
 const CLIENT_SUPABASE_URL = 'https://cyfqyhrwxtxwbcolbuny.supabase.co';
 const CLIENT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5ZnF5aHJ3eHR4d2Jjb2xidW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA2MzM4NjQsImV4cCI6MjA5NjIwOTg2NH0.vHZwo2QxrnTOIU4gurM7kU9ALeDQfaNatielfUh56aI';
-const sbClient = supabase.createClient(CLIENT_SUPABASE_URL, CLIENT_SUPABASE_KEY);
+// lock: run auth steps directly. The default browser lock can get stuck after the tab sleeps,
+// which made Client CRM queries wait forever until the user signed out and in again.
+const sbClient = supabase.createClient(CLIENT_SUPABASE_URL, CLIENT_SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, lock: async (_name, _timeout, fn) => await fn() }
+});
+// Gives up on a Client CRM call that hangs, so the page can offer Reconnect instead of staying blank
+function _crmTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Client CRM did not respond')), ms))]);
+}
 
 async function loadClientsList() {
   const el = document.getElementById('view-clientsList');
