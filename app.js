@@ -1289,7 +1289,19 @@ async function clientCrmReady() {
       if (!error && r && r.session) return true;
     }
   } catch (e) { console.warn('Client CRM session check failed', e); }
-  return false;
+  return await _crmSilentReconnect();   // connection gone: reconnect using the Company Portal login
+}
+// Reconnects the Client CRM without a password, as long as the Company Portal login is still valid
+async function _crmSilentReconnect() {
+  try {
+    const tok = sessionToken();
+    if (!tok) return false;
+    const { data: j, error: fe } = await _crmTimeout(sbClient.functions.invoke('crm-reconnect', { body: { token: tok } }), 10000);
+    if (fe || !j || !j.token_hash) { console.warn('Client CRM auto-reconnect refused', fe || j); return false; }
+    const { data, error } = await _crmTimeout(sbClient.auth.verifyOtp({ token_hash: j.token_hash, type: 'magiclink' }), 10000);
+    if (error || !data || !data.session) { console.warn('Client CRM auto-reconnect failed', error); return false; }
+    return true;
+  } catch (e) { console.warn('Client CRM auto-reconnect error', e); return false; }
 }
 // Shown in place of a list when the Client CRM connection has expired: reconnect without signing out
 function showCrmReconnect(targetId, retry, msg) {
