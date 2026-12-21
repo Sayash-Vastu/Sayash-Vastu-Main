@@ -6160,6 +6160,14 @@ const taken = leaves.filter(l=>l.status==='Approved').reduce((s,l)=>s+(l.leave_t
       </div>`;
     }).join('');
   }
+  // 2027 onwards: new leave policy cards and absent rows
+  if (_todayLv >= POLICY_2027_FROM) {
+    try {
+      const _s27 = await leaveSummary2027(currentUser.email, _todayLv);
+      renderLeaveCards2027(_s27, pending, rejected);
+      window._lvAbsentRows = _s27.absentRows;
+    } catch (e) { console.error('Leave 2027 summary failed', e); }
+  }
   const tbody = document.getElementById('leaveBody');
   const _absRows = window._lvAbsentRows || [];
   if (!leaves.length && !_absRows.length) {
@@ -6170,7 +6178,7 @@ const taken = leaves.filter(l=>l.status==='Approved').reduce((s,l)=>s+(l.leave_t
     <td style="font-size:12px">${fmtDate(a.date)}</td>
     <td style="font-size:12px">${fmtDate(a.date)}</td>
     <td style="font-weight:700">1</td>
-    <td style="font-size:12px;color:var(--muted)">No check-in and no leave applied on this day. ${a.probation ? 'You were on probation, so this day is unpaid (LOP).' : a.paid ? 'Counted as paid leave from your yearly balance.' : 'Leave balance was used up, so this day is unpaid (LOP).'}</td>
+    <td style="font-size:12px;color:var(--muted)">No check-in and no leave applied on this day. ${a.note ? a.note : a.probation ? 'You were on probation, so this day is unpaid (LOP).' : a.paid ? 'Counted as paid leave from your yearly balance.' : 'Leave balance was used up, so this day is unpaid (LOP).'}</td>
     <td><span style="color:var(--muted);font-size:11px">—</span></td>
     <td>${a.paid
       ? '<span class="badge" style="background:#fff4e0;color:#8a5200;font-size:10px">Counted as leave</span>'
@@ -6278,11 +6286,35 @@ const { data: emp } = await sb.from('employees').select('id, weekly_off_pattern'
       return;
     }
   }
+  // 2027 policy checks: monthly limit of 3 leaves, free half days, balance
+  let _reason27 = reason;
+  if (from >= POLICY_2027_FROM) {
+    try {
+      const _pat = (emp && emp.weekly_off_pattern) || 'sunday_only';
+      const _use = await _monthUsage2027(currentUser.email, from.slice(0, 7), _pat);
+      const _mon = _lvDate(from).toLocaleString('en-IN', { month: 'long' });
+      let _ok = true;
+      if (type === 'Half Day') {
+        if (_use.half >= FREE_HALF_DAYS_PER_MONTH)
+          _ok = confirm(`You have already used your ${FREE_HALF_DAYS_PER_MONTH} free half days in ${_mon}. This half day will be deducted as 0.5 day leave. Apply anyway?`);
+      } else if (!_isUnpaidLeaveType(type)) {
+        const _s = await leaveSummary2027(currentUser.email, from);
+        const _avail = _s.slLeft + _s.elLeft;
+        if (_use.full + days > MAX_LEAVES_PER_MONTH) {
+          _ok = confirm(`This makes ${_use.full + days} leave days in ${_mon}. More than ${MAX_LEAVES_PER_MONTH} days in a month needs the CEO's approval, otherwise the extra days are loss of pay. Apply anyway?`);
+          if (_ok) _reason27 = `[Needs CEO approval: more than ${MAX_LEAVES_PER_MONTH} leave days in ${_mon}] ` + reason;
+        }
+        if (_ok && days > _avail)
+          _ok = confirm(`Your balance on ${fmtDate(from)} is ${_s.slLeft} SL/CL and ${_s.elLeft} EL. ${days - _avail} day(s) of this leave will be loss of pay. Apply anyway?`);
+      }
+      if (!_ok) { if (btn) { btn.disabled = false; btn.textContent = 'Apply Leave'; } return; }
+    } catch (e) { console.warn('2027 leave checks skipped', e); }
+  }
 const { error } = await sb.from('leaves').insert({
     employee_id: emp?.id, employee_email: currentUser.email,
     employee_name: currentUser.name,
     leave_type: type, from_date: from, to_date: to,
-    total_days: days, reason, status: 'Pending',
+    total_days: days, reason: _reason27, status: 'Pending',
     attachment_url: attachmentUrls.join(', ') || null,
     attachment_name: attachmentNames.join(', ') || null,
     specific_dates: specificDates || null
@@ -6655,6 +6687,214 @@ function isWeeklyOff(date, pattern) {
 //    Counting starts at the employee's first-ever check-in (CRM go-live), joining date, or probation end — whichever is latest.
 // Attendance Half Days (on/after HALF_DAY_RULE_FROM, after probation, working day, no approved leave that day)
 // Each one takes 0.5 from the 12-day quota.
+// ═══════════════════════════════════════════
+//  LEAVE POLICY 2027 (HR Policy 2027, Section 3) — used for leave years 2027 onwards
+// ═══════════════════════════════════════════
+function _ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _addMonthsYmd(ds, n) {   // same day n months later (clamped to the month's last day)
+  const [y, m, d] = String(ds).slice(0, 10).split('-').map(Number);
+  const t = new Date(y, m - 1 + n, 1);
+  t.setDate(Math.min(d, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+  return _ymd(t);
+}
+function _monthEndYmd(ds) { const d = _lvDate(ds); return _ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+const FREE_HALF_DAYS_PER_MONTH = 2;
+const MAX_LEAVES_PER_MONTH = 3;
+
+// Full leave picture for one employee for the leave year of asOf ('YYYY-MM-DD'), as per the 2027 policy:
+// SL/CL 1 on the 1st of each month after probation; EL 5 after every 4 months of work (31 Dec EL = encashment only);
+// 2 free half days a month; every deduction SL/CL first, then EL, then loss of pay.
+async function leaveSummary2027(email, asOf) {
+  const Y = Number(asOf.slice(0, 4)), yS = Y + '-01-01', yE = Y + '-12-31';
+  const [{ data: emp }, { data: hol }, { data: lvs }, { data: att }, { data: first }] = await Promise.all([
+    sb.from('employees').select('joining_date, weekly_off_pattern, early_leave_ok, shift_end').eq('email', email).maybeSingle(),
+    sb.from('holidays').select('date').gte('date', yS).lte('date', yE),
+    sb.from('leaves').select('leave_type, from_date, to_date, specific_dates, status')
+      .eq('employee_email', email).not('is_archived', 'is', true).lte('from_date', yE).gte('to_date', yS),
+    sb.from('attendance').select('date, status, check_out').eq('employee_email', email).eq('is_archived', false)
+      .gte('date', yS).lte('date', yE),
+    sb.from('attendance').select('date').eq('employee_email', email).eq('is_archived', false).order('date', { ascending: true }).limit(1)
+  ]);
+  const pat = (emp && emp.weekly_off_pattern) || 'sunday_only';
+  const holSet = new Set((hol || []).map(h => String(h.date).slice(0, 10)));
+  const isWork = ds => !_isNonWorkingDay(ds, pat, holSet);
+  const join = emp && emp.joining_date ? String(emp.joining_date).slice(0, 10) : null;
+
+  // Probation = 3 months from joining. Leave starts on the 1st of the month after the month in which probation ends.
+  let leaveStart = null;
+  if (join) {
+    const last = _lvDate(_addMonthsYmd(join, 3)); last.setDate(last.getDate() - 1);
+    leaveStart = _ymd(new Date(last.getFullYear(), last.getMonth() + 1, 1));
+  }
+  const confirmedBefore2027 = !leaveStart || leaveStart <= '2027-01-01';
+  const beforeLeave = ds => !!leaveStart && ds < leaveStart;   // probation / before leave starts = loss of pay
+
+  // Credits
+  const slCredits = [];
+  for (let m = 1; m <= 12; m++) { const ds = Y + '-' + String(m).padStart(2, '0') + '-01'; if (confirmedBefore2027 || ds >= leaveStart) slCredits.push(ds); }
+  const elCredits = [];   // { date, usable }
+  if (confirmedBefore2027) [Y + '-04-30', Y + '-08-31', yE].forEach(d => elCredits.push({ date: d, usable: d !== yE }));
+  else for (let k = 1; k <= 40; k++) {
+    const d = _monthEndYmd(_addMonthsYmd(leaveStart, 4 * k - 1));
+    if (d > yE) break;
+    if (d >= yS) elCredits.push({ date: d, usable: d !== yE });
+  }
+
+  // Approved leave days (working days only)
+  const approved = (lvs || []).filter(l => l.status === 'Approved');
+  const datesOf = l => {
+    const out = [];
+    for (let d = _lvDate(l.from_date); _ymd(d) <= String(l.to_date).slice(0, 10); d.setDate(d.getDate() + 1)) {
+      const x = _ymd(d);
+      if (x >= yS && x <= yE && isWork(x) && leaveCoversDate(l, x)) out.push(x);
+    }
+    return out;
+  };
+  const ev = [];                 // deductions: { date, amt, kind }
+  const fullLeaveDays = new Set(), halfLeaveDays = new Set();
+  approved.forEach(l => datesOf(l).forEach(ds => {
+    if (l.leave_type === 'Half Day') { halfLeaveDays.add(ds); return; }
+    if (fullLeaveDays.has(ds)) return;
+    fullLeaveDays.add(ds);
+    ev.push({ date: ds, amt: 1, kind: _isUnpaidLeaveType(l.leave_type) ? 'unpaid' : 'leave' });
+  }));
+
+  // Absent days: working day before today with no check-in and no approved leave
+  const came = new Set((att || []).filter(a => a.status !== 'Absent').map(a => String(a.date).slice(0, 10)));
+  const absFrom = [yS, join || yS, first && first.length ? String(first[0].date).slice(0, 10) : asOf].sort().pop();
+  for (let d = _lvDate(absFrom); _ymd(d) < asOf && _ymd(d) <= yE; d.setDate(d.getDate() + 1)) {
+    const ds = _ymd(d);
+    if (!isWork(ds) || came.has(ds) || fullLeaveDays.has(ds) || halfLeaveDays.has(ds)) continue;
+    ev.push({ date: ds, amt: 1, kind: 'absent' });
+  }
+
+  // Half days: attendance Half Day or an approved half-day leave. The first 2 in a month are free.
+  const halfSet = new Set(halfLeaveDays);
+  (att || []).forEach(a => { const ds = String(a.date).slice(0, 10); if (a.status === 'Half Day' && !fullLeaveDays.has(ds)) halfSet.add(ds); });
+  const halfByMonth = {};
+  [...halfSet].sort().forEach(ds => { const k = ds.slice(0, 7); (halfByMonth[k] = halfByMonth[k] || []).push(ds); });
+  Object.values(halfByMonth).forEach(list => list.slice(FREE_HALF_DAYS_PER_MONTH).forEach(ds => ev.push({ date: ds, amt: 0.5, kind: 'half' })));
+
+  // Deduct in date order: SL/CL, then EL, then loss of pay
+  ev.sort((a, b) => a.date.localeCompare(b.date));
+  let slUsed = 0, elUsed = 0;
+  ev.forEach(e => {
+    if (e.kind === 'unpaid' || beforeLeave(e.date)) { e.sl = 0; e.el = 0; e.lop = e.amt; return; }
+    const slAvail = slCredits.filter(d => d <= e.date).length - slUsed;
+    const elAvail = elCredits.filter(c => c.usable && c.date <= e.date).length * 5 - elUsed;
+    let rem = e.amt;
+    e.sl = Math.min(rem, Math.max(0, slAvail)); rem -= e.sl; slUsed += e.sl;
+    e.el = Math.min(rem, Math.max(0, elAvail)); rem -= e.el; elUsed += e.el;
+    e.lop = rem;
+  });
+  const sum = (arr, k) => arr.reduce((s, e) => s + (e[k] || 0), 0);
+  const past = ev.filter(e => e.date <= asOf), ahead = ev.filter(e => e.date > asOf);
+  const month = asOf.slice(0, 7);
+  const shiftEnd = (() => { const [h, m] = String((emp && emp.shift_end) || '18:00').split(':').map(Number); return (h || 18) * 60 + (m || 0); })();
+  const earlyThisMonth = (emp && emp.early_leave_ok) ? null : (att || []).filter(a => {
+    const ds = String(a.date).slice(0, 10);
+    if (ds.slice(0, 7) !== month || ds > asOf || !a.check_out) return false;
+    const m = _istMin(a.check_out); return m >= shiftEnd - 30 && m < shiftEnd;
+  }).length;
+  const slCreditedNow = slCredits.filter(d => d <= asOf).length;
+  const elCreditedNow = elCredits.filter(c => c.usable && c.date <= asOf).length * 5;
+  const slUsedNow = sum(past, 'sl'), elUsedNow = sum(past, 'el');
+  const lab = e => e.lop === e.amt ? 'Loss of pay' : [e.sl ? 'SL/CL' : '', e.el ? 'EL' : '', e.lop ? 'loss of pay' : ''].filter(Boolean).join(' + ');
+  return {
+    year: Y, asOf, leaveStart, onProbation: beforeLeave(asOf), earlyOk: !!(emp && emp.early_leave_ok),
+    slCredits, elCredits,
+    slCreditedNow, slUsedNow, slLeft: Math.max(0, slCreditedNow - slUsedNow), slYear: slCredits.length,
+    elCreditedNow, elUsedNow, elLeft: Math.max(0, elCreditedNow - elUsedNow),
+    nextSl: slCredits.find(d => d > asOf) || null,
+    nextEl: elCredits.find(c => c.date > asOf) || null,
+    lopNow: sum(past, 'lop'),
+    absentNow: past.filter(e => e.kind === 'absent').length,
+    aheadDays: sum(ahead, 'amt'), aheadLop: sum(ahead, 'lop'),
+    halfThisMonth: (halfByMonth[month] || []).filter(ds => ds <= asOf).length,
+    earlyThisMonth,
+    leavesThisMonth: ev.filter(e => e.date.slice(0, 7) === month && (e.kind === 'leave' || e.kind === 'unpaid')).length,
+    absentRows: past.filter(e => e.kind === 'absent' && e.date < asOf)
+      .map(e => ({ date: e.date, paid: e.lop < e.amt, probation: beforeLeave(e.date), note: 'Deducted as: ' + lab(e) + '.' })),
+    events: ev.map(e => Object.assign({}, e, { label: lab(e) }))
+  };
+}
+
+// 2027 policy: full-day leave days (approved + pending) already in a month, and half days used in it
+async function _monthUsage2027(email, ym, pattern) {
+  const mS = ym + '-01', mE = _monthEndYmd(mS);
+  const [{ data: lv }, { data: hol }, { data: att }] = await Promise.all([
+    sb.from('leaves').select('leave_type, from_date, to_date, specific_dates, status').eq('employee_email', email)
+      .in('status', ['Approved', 'Pending']).not('is_archived', 'is', true).lte('from_date', mE).gte('to_date', mS),
+    sb.from('holidays').select('date').gte('date', mS).lte('date', mE),
+    sb.from('attendance').select('date').eq('employee_email', email).eq('is_archived', false).eq('status', 'Half Day').gte('date', mS).lte('date', mE)
+  ]);
+  const holSet = new Set((hol || []).map(h => String(h.date).slice(0, 10)));
+  const full = new Set(), half = new Set((att || []).map(r => String(r.date).slice(0, 10)));
+  (lv || []).forEach(l => {
+    for (let d = _lvDate(l.from_date); _ymd(d) <= String(l.to_date).slice(0, 10); d.setDate(d.getDate() + 1)) {
+      const x = _ymd(d);
+      if (x < mS || x > mE || _isNonWorkingDay(x, pattern, holSet) || !leaveCoversDate(l, x)) continue;
+      if (l.leave_type === 'Half Day') half.add(x); else if (!_isUnpaidLeaveType(l.leave_type)) full.add(x);
+    }
+  });
+  return { full: full.size, half: half.size };
+}
+// Leave page cards for 2027 onwards (replaces the old 12/yr cards)
+function renderLeaveCards2027(s, pending, rejected) {
+  const oldGrid = document.getElementById('lv-balance') && document.getElementById('lv-balance').closest('.stat-card') && document.getElementById('lv-balance').closest('.stat-card').parentElement;
+  let box = document.getElementById('lv2027');
+  if (!box && oldGrid) { box = document.createElement('div'); box.id = 'lv2027'; oldGrid.parentElement.insertBefore(box, oldGrid); }
+  if (!box) return;
+  if (oldGrid) oldGrid.style.display = 'none';
+  const mName = new Date(s.asOf + 'T00:00:00').toLocaleString('en-IN', { month: 'short' });
+  const bar = (used, total, col) => `<div style="display:flex;gap:4px;margin:8px 0 6px">${Array.from({ length: total }, (_, i) => `<div style="flex:1;height:6px;border-radius:3px;background:${i < used ? col : '#eef0f4'}"></div>`).join('')}</div>`;
+  const card = (icon, col, title, num, sub, extra, foot) => `<div class="panel" style="padding:14px 16px;margin:0">
+      <div style="font-size:12px;color:var(--muted);font-weight:600">${icon} ${title}</div>
+      <div style="font-size:26px;font-weight:800;color:var(--navy);margin-top:4px">${num}</div>
+      <div style="font-size:11.5px;color:var(--muted)">${sub}</div>${extra || ''}
+      ${foot ? `<div style="font-size:11.5px;font-weight:600;color:${col};margin-top:${extra ? 0 : 10}px">${foot}</div>` : ''}
+    </div>`;
+  const pct = s.slYear ? Math.round(s.slCreditedNow / 12 * 100) : 0;
+  const elFoot = s.onProbation ? 'Starts after probation'
+    : s.nextEl ? `Next +5 on ${fmtDate(s.nextEl.date)}${s.nextEl.usable ? '' : ' (for encashment)'}` : 'All EL for this year credited';
+  const elUsedBlocks = s.elCredits.filter(c => c.date <= s.asOf).length;
+  const cards = [
+    card('🗓️', '#0F6E56', 'SL / CL balance', s.slLeft,
+      s.onProbation ? `On probation · leave starts ${fmtDate(s.leaveStart)}` : `${s.slCreditedNow} credited so far · ${s.slYear} in ${s.year}`,
+      `<div style="height:6px;background:#eef0f4;border-radius:3px;margin:8px 0 6px"><div style="width:${pct}%;height:6px;background:#1D9E75;border-radius:3px"></div></div>`,
+      s.nextSl ? `Next +1 on ${fmtDate(s.nextSl)}` : 'All SL/CL for this year credited'),
+    card('✈️', '#185FA5', 'Earned leave (EL)', s.elLeft, '5 after every 4 months of work',
+      bar(elUsedBlocks, Math.max(3, s.elCredits.length), '#378ADD'), elFoot),
+    card('🕐', '#854F0B', `Half days · ${mName}`, `${s.halfThisMonth} <span style="font-size:13px;color:var(--muted);font-weight:600">of ${FREE_HALF_DAYS_PER_MONTH} free</span>`,
+      'From the 3rd: 0.5 day leave', bar(Math.min(s.halfThisMonth, FREE_HALF_DAYS_PER_MONTH), FREE_HALF_DAYS_PER_MONTH, '#EF9F27'),
+      s.halfThisMonth >= FREE_HALF_DAYS_PER_MONTH ? 'No free half day left this month' : `${FREE_HALF_DAYS_PER_MONTH - s.halfThisMonth} free half day${FREE_HALF_DAYS_PER_MONTH - s.halfThisMonth > 1 ? 's' : ''} left`),
+    s.earlyOk
+      ? card('🚪', '#534AB7', 'Early leave', 'From 5 PM', 'Allowed for you, no limit', '', '')
+      : card('🚪', '#534AB7', `Early leave · ${mName}`, `${s.earlyThisMonth} <span style="font-size:13px;color:var(--muted);font-weight:600">of ${EARLY_LEAVES_PER_MONTH}</span>`,
+        'Last 30 min of the shift · 3rd time = half day', bar(Math.min(s.earlyThisMonth, EARLY_LEAVES_PER_MONTH), EARLY_LEAVES_PER_MONTH, '#7F77DD'),
+        s.earlyThisMonth >= EARLY_LEAVES_PER_MONTH ? 'None left this month' : `${EARLY_LEAVES_PER_MONTH - s.earlyThisMonth} left this month`),
+    card('📅', 'var(--muted)', 'Taken this year', s.slUsedNow + s.elUsedNow + s.lopNow,
+      `${s.slUsedNow} SL/CL · ${s.elUsedNow} EL · ${s.lopNow} loss of pay` + (s.absentNow ? ` · incl. ${s.absentNow} absent` : ''), '',
+      `${mName}: ${s.leavesThisMonth} of ${MAX_LEAVES_PER_MONTH} leaves allowed${s.leavesThisMonth > MAX_LEAVES_PER_MONTH ? ' (CEO approval)' : ''}`),
+    card('💸', '#A32D2D', 'Loss of pay', s.lopNow, 'Only after SL/CL and EL are used',
+      `<div style="display:flex;gap:6px;margin-top:10px;font-size:11px;flex-wrap:wrap"><span class="badge" style="background:#f5f6fa;color:var(--muted)">Pending ${pending}</span><span class="badge" style="background:#f5f6fa;color:var(--muted)">Rejected ${rejected}</span>${s.aheadLop ? `<span class="badge b-red">${s.aheadLop} upcoming LOP</span>` : ''}</div>`, '')
+  ].join('');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const cell = (txt, on) => `<div style="border-radius:4px;padding:3px 0;${txt ? (on ? 'background:#9FE1CB;color:#085041;font-weight:700' : 'background:#f5f6fa;color:var(--muted)') : ''}">${txt}</div>`;
+  const slRow = months.map((_, i) => { const d = s.year + '-' + String(i + 1).padStart(2, '0') + '-01'; return s.slCredits.includes(d) ? cell('+1', d <= s.asOf) : cell('', false); }).join('');
+  const elRow = months.map((_, i) => { const c = s.elCredits.find(x => Number(x.date.slice(5, 7)) === i + 1); return c ? cell(c.usable ? '+5' : '+5*', c.date <= s.asOf) : cell('', false); }).join('');
+  box.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px">${cards}</div>
+    <div class="panel" style="padding:12px 16px;margin-bottom:20px">
+      <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px">Leave credits in ${s.year}</div>
+      <div style="display:grid;grid-template-columns:60px repeat(12,minmax(0,1fr));gap:3px;font-size:11px;text-align:center;color:var(--muted)">
+        <div></div>${months.map(m => `<div>${m}</div>`).join('')}
+        <div style="text-align:left;font-weight:600">SL/CL</div>${slRow}
+        <div style="text-align:left;font-weight:600">EL</div>${elRow}
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px">Green = already credited. *EL credited on 31 December goes to the year-end encashment (up to 10 EL) and cannot be taken as leave.${s.aheadDays ? ` · Approved leave ahead: ${s.aheadDays} day${s.aheadDays > 1 ? 's' : ''}.` : ''}</div>
+    </div>`;
+}
+
 async function getYearHalfDayDates(email, joiningDate, pattern, year, beforeDate) {
   if (beforeDate && beforeDate > HALF_DAY_NO_DEDUCT_FROM) beforeDate = HALF_DAY_NO_DEDUCT_FROM;   // later half days don't count
   const starts = [`${year}-01-01`, HALF_DAY_RULE_FROM];
