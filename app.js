@@ -6779,7 +6779,8 @@ async function leaveSummary2027(email, asOf) {
   ev.sort((a, b) => a.date.localeCompare(b.date));
   let slUsed = 0, elUsed = 0;
   ev.forEach(e => {
-    if (e.kind === 'unpaid' || beforeLeave(e.date)) { e.sl = 0; e.el = 0; e.lop = e.amt; return; }
+    e.prob = beforeLeave(e.date);
+    if (e.kind === 'unpaid' || e.prob) { e.sl = 0; e.el = 0; e.lop = e.amt; return; }
     const slAvail = slCredits.filter(d => d <= e.date).length - slUsed;
     const elAvail = elCredits.filter(c => c.usable && c.date <= e.date).length * 5 - elUsed;
     let rem = e.amt;
@@ -6815,6 +6816,7 @@ async function leaveSummary2027(email, asOf) {
     leavesThisMonth: ev.filter(e => e.date.slice(0, 7) === month && (e.kind === 'leave' || e.kind === 'unpaid')).length,
     absentRows: past.filter(e => e.kind === 'absent' && e.date < asOf)
       .map(e => ({ date: e.date, paid: e.lop < e.amt, probation: beforeLeave(e.date), note: 'Deducted as: ' + lab(e) + '.' })),
+    halfDates: [...halfSet].sort(),
     events: ev.map(e => Object.assign({}, e, { label: lab(e) }))
   };
 }
@@ -7053,6 +7055,64 @@ async function getLeavePaidMap(employeeEmail, year, joiningDate, offPattern) {
 
   return { paidDates, lopDates, paidWeight, probationEnd, lopReason };
 }
+// Payroll for months from Jan 2027 (HR Policy 2027). Same result shape as calculatePayroll.
+async function _calcPayroll2027(P) {
+  const { emp, employeeEmail, year, month, pattern, basic, hra, special, monthlySalary, daysInMonth, startDate, endDate, attRows } = P;
+  const today = _ymd(new Date());
+  const _da = _lvDate(endDate); _da.setDate(_da.getDate() + 1);
+  let asOf = _ymd(_da) < today ? _ymd(_da) : today;     // month end, or today for the running month
+  if (asOf < startDate) asOf = startDate;               // a month that has not started yet
+  const s = await leaveSummary2027(employeeEmail, asOf);
+  const evBy = {}; s.events.forEach(e => { if (e.date >= startDate && e.date <= endDate) evBy[e.date] = e; });
+  const halfSet = new Set(s.halfDates || []);
+  const { data: holidayRows } = await sb.from('holidays').select('*').gte('date', startDate).lte('date', endDate);
+  const holidaySet = new Set((holidayRows || []).map(h => String(h.date).slice(0, 10)));
+  const holidayNameByDate = {};
+  (holidayRows || []).forEach(h => { holidayNameByDate[String(h.date).slice(0, 10)] = h.title || h.name || 'Holiday'; });
+  const attByDate = {}; (attRows || []).forEach(r => { attByDate[String(r.date).slice(0, 10)] = r; });
+  const why = e => e.prob ? (e.kind === 'absent' ? 'Absent during probation (unpaid)' : e.kind === 'half' ? 'Half day during probation (0.5 day unpaid)' : 'Leave during probation (unpaid)')
+    : e.kind === 'unpaid' ? 'Unpaid leave'
+    : e.kind === 'absent' ? 'Absent (no check-in, no leave applied) and leave balance (SL/CL + EL) used up'
+    : e.kind === 'half' ? 'Half day beyond the 2 free half days, and leave balance used up (0.5 day unpaid)'
+    : 'Leave beyond the leave balance (SL/CL + EL)';
+  let payableDays = 0, lopDays = 0, weeklyOffDays = 0, presentDays = 0, halfDays = 0, leaveDaysCount = 0, holidayDays = 0, halfFromQuota = 0;
+  const lopDatesList = [], leaveDatesList = [], halfDatesList = [], holidayDatesList = [], lopDetails = [];
+  const pad = n => String(n).padStart(2, '0');
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${year}-${pad(month)}-${pad(d)}`;
+    const att = attByDate[ds], ev = evBy[ds];
+    if (isWeeklyOff(new Date(year, month - 1, d), pattern) || att?.status === 'Week Off') { weeklyOffDays++; payableDays++; continue; }
+    if (holidaySet.has(ds)) { holidayDays++; payableDays++; holidayDatesList.push(ds); continue; }
+    if (ev && ev.kind !== 'half') {                       // full-day leave or absent day
+      if (ev.lop) { lopDays += ev.lop; lopDatesList.push(ds); lopDetails.push({ date: ds, reason: why(ev) }); }
+      if (ev.lop < ev.amt) { leaveDaysCount++; leaveDatesList.push(ds); }
+      payableDays += 1 - ev.lop; continue;
+    }
+    if (att?.status === 'Half Day' || halfSet.has(ds)) {
+      halfDays++; halfDatesList.push(ds);
+      const lop = ev ? ev.lop : 0;
+      if (ev && !lop) halfFromQuota++;
+      if (lop) { lopDays += lop; lopDatesList.push(ds); lopDetails.push({ date: ds, reason: why(ev) }); }
+      payableDays += 1 - lop; continue;
+    }
+    if (att && att.status !== 'Absent') { presentDays++; payableDays++; continue; }
+    if (ds >= asOf) { payableDays++; continue; }          // day not reached yet
+    lopDays++; lopDatesList.push(ds); lopDetails.push({ date: ds, reason: 'Absent (no check-in, no leave applied)' });
+  }
+  const perDayRate = monthlySalary / daysInMonth;
+  const lopAmount = Math.round(perDayRate * lopDays);
+  const ratio = monthlySalary > 0 ? payableDays / daysInMonth : 0;
+  const basicPaid = Math.round(basic * ratio), hraPaid = Math.round(hra * ratio), specialPaid = Math.round(special * ratio);
+  return {
+    employee: emp, email: employeeEmail, year, month, daysInMonth,
+    weeklyOffDays, weeklyOffPattern: pattern, presentDays, halfDays, leaveDaysCount, lopDays, lopDatesList, lopDetails, leaveDatesList, halfDatesList, halfFromQuota, holidayDays, holidayDatesList, holidayNameByDate,
+    payableDays, perDayRate, basic, hra, special, monthlySalary,
+    probationEnd: emp.joining_date ? _addMonthsYmd(String(emp.joining_date).slice(0, 10), 3) : null,
+    leaveQuota: s.slCreditedNow + s.elCreditedNow, leaveBalance: s.slLeft + s.elLeft,   // SL/CL + EL credited so far, and left
+    slLeft: s.slLeft, elLeft: s.elLeft, policy2027: true,
+    basicPaid, hraPaid, specialPaid, netSalary: basicPaid + hraPaid + specialPaid, lopAmount
+  };
+}
 // ── Core payroll calculator ──
 async function calculatePayroll(employeeEmail, year, month) {
   const { data: emp } = await sb.from('employees').select(EMP_COLS).eq('email', employeeEmail).single();
@@ -7071,6 +7131,8 @@ async function calculatePayroll(employeeEmail, year, month) {
 
   const { data: attRows } = await sb.from('attendance').select('*')
     .eq('employee_email', employeeEmail).eq('is_archived', false).gte('date', startDate).lte('date', endDate);
+  if (startDate >= POLICY_2027_FROM)   // HR Policy 2027: SL/CL, EL and free half days
+    return await _calcPayroll2027({ emp, employeeEmail, year, month, pattern, basic, hra, special, monthlySalary, daysInMonth, startDate, endDate, attRows });
 const { paidDates, lopDates: quotaExceedDates, paidWeight, probationEnd: _probEndPay, lopReason: _lopReason } = await getLeavePaidMap(employeeEmail, year, emp.joining_date, emp.weekly_off_pattern || 'sunday_only');
   // Absent days are adjusted against the remaining annual quota (after approved leaves up to this month's end).
   // Probation-period absents stay LOP.
@@ -7285,7 +7347,7 @@ async function exportPayrollExcel() {
     ];
   });
   const headers = ['S.No', 'Employee Code', 'Employee Name', 'Total Days', 'Present', 'Half Days', 'Paid Leave',
-    'LOP in Probation', 'Total LOP Days', 'Payable Days', `Leave Used (${P.year}, of 12)`, 'Leave Balance', 'Basic Salary', 'LOP Deduction', 'Salary After Deduction',
+    'LOP in Probation', 'Total LOP Days', 'Payable Days', (P.year >= 2027 ? `Leave Used (${P.year}, SL/CL + EL)` : `Leave Used (${P.year}, of 12)`), 'Leave Balance', 'Basic Salary', 'LOP Deduction', 'Salary After Deduction',
     'Paid Leave Dates', 'LOP Dates & Reason'];
   const file = `SayashVastu_Payroll_${monthName}_${P.year}`;
 
@@ -7359,7 +7421,7 @@ async function exportPayrollExcel() {
   // Notes
   const n = 8 + rows.length;
   ws.mergeCells(n, 1, n, last);
-  ws.getCell(n, 1).value = 'LOP = Loss of Pay.  Payable Days = Total Days − LOP Days.  Salary After Deduction = Basic Salary × Payable Days ÷ Total Days.  Weekly offs and holidays are paid.  Leave Balance = days left from the 12-day yearly leave quota at the end of this month (paid leaves and absent days adjusted against it).';
+  ws.getCell(n, 1).value = 'LOP = Loss of Pay.  Payable Days = Total Days − LOP Days.  Salary After Deduction = Basic Salary × Payable Days ÷ Total Days.  Weekly offs and holidays are paid.  ' + (P.year >= 2027 ? 'Leave Balance = SL/CL + EL left at the end of this month, as per HR Policy 2027 (leave, absent days and extra half days are taken from SL/CL first, then EL).' : 'Leave Balance = days left from the 12-day yearly leave quota at the end of this month (paid leaves and absent days adjusted against it).');
   ws.getCell(n, 1).font = { italic: true, size: 9, color: { argb: 'FF6E7684' } };
 
   const buf = await wb.xlsx.writeBuffer();
@@ -7839,36 +7901,60 @@ let absentR = 0, leaveR = 0, presentR = 0, halfR = 0, lateR = 0, workingDaysR = 
     _usedByEmail[l.employee_email] = (_usedByEmail[l.employee_email]||0) + cnt;
   });
 
-  // Absent days (without a leave applied) are adjusted against the remaining 12/year quota.
-  // Probation-period absents are not adjusted (they stay LOP).
+  // From 2027: HR Policy 2027 (SL/CL, EL, 2 free half days a month) decides paid and unpaid days
+  const _is27 = start >= POLICY_2027_FROM;
   const _priorAbsByEmail = {};
-  await Promise.all((emps || []).map(async e => {
-    _priorAbsByEmail[e.email] = (await getYearAbsentDates(e.email, e.joining_date, _patByEmail[e.email], yr, start)).length
-      + (await getYearHalfDayDates(e.email, e.joining_date, _patByEmail[e.email], yr, start)).length * 0.5;   // earlier half days = 0.5 each
-  }));
-  emps.forEach(e => {
-    const c = empCalc[e.email]; if (!c) return;
-    const _pe2 = _probEndByEmail[e.email] || null;
-    c.nonProbAbsent = (c.absentDates || []).filter(ds => !(_pe2 && ds < _pe2)).length;
-    let _left = Math.max(0, ANNUAL_LEAVE_QUOTA - (_usedByEmail[e.email] || 0) - (_priorAbsByEmail[e.email] || 0));
-    const _keepAbsent = [], _adjDates = [];
-    (c.absentDates || []).forEach(ds => {
-      if (_left >= 1 && !(_pe2 && ds < _pe2)) { _left -= 1; _adjDates.push(ds); }
-      else _keepAbsent.push(ds);
+  if (_is27) {
+    const _da27 = _lvDate(end); _da27.setDate(_da27.getDate() + 1);
+    const _td27 = _ymd(new Date());
+    let _asOf27 = _ymd(_da27) < _td27 ? _ymd(_da27) : _td27;
+    if (_asOf27 < start) _asOf27 = start;
+    await Promise.all((emps || []).map(async e => {
+      const c = empCalc[e.email]; if (!c) return;
+      const s = await leaveSummary2027(e.email, _asOf27);
+      const mev = s.events.filter(x => x.date >= start && x.date <= end);
+      c.s27 = s;
+      c.lop27 = mev.reduce((t, x) => t + (x.lop || 0), 0);
+      c.adjDates = mev.filter(x => x.kind === 'absent' && x.lop < x.amt).map(x => x.date);
+      c.adjAbsent = c.adjDates.length;
+      c.absentDates = mev.filter(x => x.kind === 'absent' && x.lop >= x.amt).map(x => x.date);
+      c.absent = c.absentDates.length;
+      c.nonProbAbsent = c.absent;
+      c.leave = (c.leave || 0) + c.adjAbsent;
+      c.halfQuota = mev.filter(x => x.kind === 'half').reduce((t, x) => t + (x.amt - x.lop), 0);
+      c.halfLop = mev.filter(x => x.kind === 'half').reduce((t, x) => t + x.lop, 0);
+    }));
+  } else {
+    // Absent days (without a leave applied) are adjusted against the remaining 12/year quota.
+    // Probation-period absents are not adjusted (they stay LOP).
+    await Promise.all((emps || []).map(async e => {
+      _priorAbsByEmail[e.email] = (await getYearAbsentDates(e.email, e.joining_date, _patByEmail[e.email], yr, start)).length
+        + (await getYearHalfDayDates(e.email, e.joining_date, _patByEmail[e.email], yr, start)).length * 0.5;   // earlier half days = 0.5 each
+    }));
+    emps.forEach(e => {
+      const c = empCalc[e.email]; if (!c) return;
+      const _pe2 = _probEndByEmail[e.email] || null;
+      c.nonProbAbsent = (c.absentDates || []).filter(ds => !(_pe2 && ds < _pe2)).length;
+      let _left = Math.max(0, ANNUAL_LEAVE_QUOTA - (_usedByEmail[e.email] || 0) - (_priorAbsByEmail[e.email] || 0));
+      const _keepAbsent = [], _adjDates = [];
+      (c.absentDates || []).forEach(ds => {
+        if (_left >= 1 && !(_pe2 && ds < _pe2)) { _left -= 1; _adjDates.push(ds); }
+        else _keepAbsent.push(ds);
+      });
+      // Half days from HALF_DAY_RULE_FROM (no leave that day, after probation): 0.5 from quota, else 0.5 unpaid
+      c.halfQuota = 0; c.halfLop = 0;
+      (c.halfDates || []).forEach(ds => {
+        if (ds < HALF_DAY_RULE_FROM || ds >= HALF_DAY_NO_DEDUCT_FROM) return;
+        if (_pe2 && ds < _pe2) { c.halfLop += 0.5; return; }
+        if (_left >= 0.5) { _left -= 0.5; c.halfQuota += 0.5; } else c.halfLop += 0.5;
+      });
+      c.adjAbsent = _adjDates.length;
+      c.adjDates = _adjDates;
+      c.absentDates = _keepAbsent;
+      c.absent = _keepAbsent.length;
+      c.leave = (c.leave || 0) + _adjDates.length;
     });
-    // Half days from HALF_DAY_RULE_FROM (no leave that day, after probation): 0.5 from quota, else 0.5 unpaid
-    c.halfQuota = 0; c.halfLop = 0;
-    (c.halfDates || []).forEach(ds => {
-      if (ds < HALF_DAY_RULE_FROM || ds >= HALF_DAY_NO_DEDUCT_FROM) return;
-      if (_pe2 && ds < _pe2) { c.halfLop += 0.5; return; }
-      if (_left >= 0.5) { _left -= 0.5; c.halfQuota += 0.5; } else c.halfLop += 0.5;
-    });
-    c.adjAbsent = _adjDates.length;
-    c.adjDates = _adjDates;
-    c.absentDates = _keepAbsent;
-    c.absent = _keepAbsent.length;
-    c.leave = (c.leave || 0) + _adjDates.length;
-  });
+  }
 
   const totalPresent = Object.values(empCalc).reduce((s,v)=>s+v.present,0);
   const totalAbsent = Object.values(empCalc).reduce((s,v)=>s+v.absent,0);
@@ -7915,7 +8001,7 @@ let absentR = 0, leaveR = 0, presentR = 0, halfR = 0, lateR = 0, workingDaysR = 
     const pct=empWorkingDays>0?Math.round((c.present/empWorkingDays)*100):0;
     const usedYTD = _usedByEmail[e.email] || 0;
     const _nonProbHalf = (c.halfDates || []).filter(ds => ds >= HALF_DAY_RULE_FROM && ds < HALF_DAY_NO_DEDUCT_FROM && !(_probEndByEmail[e.email] && ds < _probEndByEmail[e.email])).length * 0.5;
-    const leavesLeft = ANNUAL_LEAVE_QUOTA - usedYTD - (_priorAbsByEmail[e.email] || 0) - (c.nonProbAbsent || 0) - _nonProbHalf;
+    const leavesLeft = c.s27 ? (c.s27.slLeft + c.s27.elLeft) : ANNUAL_LEAVE_QUOTA - usedYTD - (_priorAbsByEmail[e.email] || 0) - (c.nonProbAbsent || 0) - _nonProbHalf;
     const llColor = leavesLeft <= 0 ? 'var(--red)' : leavesLeft <= 3 ? '#b7791f' : 'var(--green)';
     // Days to pay = working days − unpaid days. Unpaid = absents + probation/'Other' leaves + regular leaves beyond the 12/year quota.
     // Paid leaves (within 12/year) and half-days are PAID — NOT deducted.
@@ -7923,7 +8009,7 @@ let absentR = 0, leaveR = 0, presentR = 0, halfR = 0, lateR = 0, workingDaysR = 
     const _usedBefore = usedYTD - _regLeave;                         // regular quota-leaves used before this month
     const _quotaLeft = Math.max(0, ANNUAL_LEAVE_QUOTA - _usedBefore);
     const _regUnpaid = Math.max(0, _regLeave - _quotaLeft);          // this month's regular leaves beyond quota
-    const _lopDays = (c.absent||0) + (c.probLeave||0) + (c.otherLeave||0) + _regUnpaid + (c.halfLop||0);   // Loss of Pay days
+    const _lopDays = c.s27 ? c.lop27 : (c.absent||0) + (c.probLeave||0) + (c.otherLeave||0) + _regUnpaid + (c.halfLop||0);   // Loss of Pay days
     // MNC-standard: Paid Days = total month days − LOP (weekends, holidays & paid leaves are all paid)
     const _paid = totalCalendarDays - _lopDays;
     const paidDays = Number.isInteger(_paid) ? _paid : _paid.toFixed(1);
@@ -7938,7 +8024,7 @@ let absentR = 0, leaveR = 0, presentR = 0, halfR = 0, lateR = 0, workingDaysR = 
       <td>${c.half > 0 ? `<span class="badge b-amber" title="${c.halfDates.join(', ')}" style="cursor:help">${c.half}</span>` : `<span class="badge b-amber">0</span>`}</td>
       <td><span class="badge b-blue">${c.leave}</span></td>
       <td title="Days Worked = Present + (Half Day × 0.5). Working days exclude weekly offs and holidays."><span style="font-weight:800;color:var(--navy);font-size:15px">${(c.present + c.half*0.5) % 1 === 0 ? (c.present + c.half*0.5) : (c.present + c.half*0.5).toFixed(1)}</span><span style="font-size:11px;color:var(--muted)"> / ${empWorkingDays}</span></td>
-      <td><span style="font-weight:800;font-size:14px;color:${llColor}">${leavesLeft < 0 ? 0 : leavesLeft}</span><span style="font-size:10px;color:var(--muted)"> / ${ANNUAL_LEAVE_QUOTA}</span>${leavesLeft<0?`<div style="font-size:9.5px;color:var(--red);font-weight:700">${Math.abs(leavesLeft)} over</div>`:''}</td>
+      <td><span style="font-weight:800;font-size:14px;color:${llColor}">${leavesLeft < 0 ? 0 : leavesLeft}</span><span style="font-size:10px;color:var(--muted)"> / ${c.s27 ? (c.s27.slCreditedNow + c.s27.elCreditedNow) : ANNUAL_LEAVE_QUOTA}</span>${leavesLeft<0?`<div style="font-size:9.5px;color:var(--red);font-weight:700">${Math.abs(leavesLeft)} over</div>`:''}</td>
       <td title="Paid Days = total month days − LOP (Loss of Pay). Weekends, holidays & paid leaves are all paid. Salary = monthly × Paid Days ÷ month days."><span style="font-weight:800;color:var(--green);font-size:17px">${paidDays}</span><span style="font-size:12px;color:var(--muted)"> / ${totalCalendarDays}</span>${_lopDays>0?`<div style="font-size:11px;color:var(--red);font-weight:800">LOP: ${lopTxt}</div>`:''}</td>
       <td><span class="badge ${c.late===0?'b-green':'b-red'}">${c.late}</span></td>
       <td style="font-size:11px">
