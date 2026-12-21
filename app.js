@@ -4,7 +4,7 @@ const SUPABASE_URL = 'https://rgoujuvdqqddqeqnryfg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Qi90wjrEak0zpymXEecNbQ_C30agpsx';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // All employees columns except password_hash and salary (salary comes only from get_salaries())
-const EMP_COLS = 'id,employee_code,name,email,phone,department,designation,role,joining_date,is_active,avatar_color,created_at,updated_at,date_of_birth,photo_url,gender,address,offer_letter_url,weekly_off_pattern,shift_start,shift_end';
+const EMP_COLS = 'id,employee_code,name,email,phone,department,designation,role,joining_date,is_active,avatar_color,created_at,updated_at,date_of_birth,photo_url,gender,address,offer_letter_url,weekly_off_pattern,shift_start,shift_end,early_leave_ok';
 
 // ── Login session token + salary access (salary is never read from the employees table directly) ──
 function sessionToken() { return (currentUser && currentUser.session_token) || ''; }
@@ -565,6 +565,7 @@ function atSuggestTracker() {
 // ── Per-employee office timing (employees.shift_start, default 10:00). Late = check-in after shift start + 10 min.
 window._shiftByEmail = window._shiftByEmail || {};
 window._shiftEndByEmail = window._shiftEndByEmail || {};
+window._earlyOkByEmail = window._earlyOkByEmail || {};   // employees allowed to leave from 5 PM (employees.early_leave_ok)
 // From this date: leaving before (shift end − 30 min) or checking in 3+ hrs late = Half Day,
 // and every attendance Half Day (leave applied or not) takes 0.5 from the 12-day leave quota.
 // Non-CEO users who can open Payroll (needs the same email in the get_salaries / save_salary SQL check)
@@ -582,12 +583,37 @@ function _shiftEndMin(email) {
   return (h || 18) * 60 + (m || 0);
 }
 // Attendance status for a finished day. dateStr = 'YYYY-MM-DD' (attendance date)
+// From 1 Jan 2027 the HR Policy 2027 attendance rules apply (10 AM - 6 PM full day). Earlier dates keep the 2026 rule.
+const POLICY_2027_FROM = '2027-01-01';
+const EARLY_LEAVES_PER_MONTH = 2;   // leaving between 5:30 and 6 PM is allowed this many times a month
+// Minutes after midnight, India time
+function _istMin(d) { const t = new Date(new Date(d).getTime() + 330 * 60000); return t.getUTCHours() * 60 + t.getUTCMinutes(); }
+// Early leaves (check-out in the last 30 min of the shift) already taken this month, before dateStr
+async function _earlyLeavesThisMonth(email, dateStr, endMin) {
+  try {
+    const mStart = String(dateStr).slice(0, 7) + '-01';
+    const { data } = await sb.from('attendance').select('check_out')
+      .eq('employee_email', email).eq('is_archived', false)
+      .gte('date', mStart).lt('date', dateStr).not('check_out', 'is', null);
+    return (data || []).filter(r => { const m = _istMin(r.check_out); return m >= endMin - 30 && m < endMin; }).length;
+  } catch (e) { console.warn('early leave count', e); return 0; }
+}
 async function _attDayStatus(email, dateStr, checkIn, checkOut) {
   const ci = new Date(checkIn), co = new Date(checkOut);
   const hrs = (co - ci) / 3600000;
-  // Half Day only when the employee worked less than 5 hours. 5+ hours = Present,
-  // whatever the check-in / check-out time (the late-arrival and early-leaving rules were removed).
-  return hrs < 5 ? 'Half Day' : 'Present';
+  // 2026: Half Day only when the employee worked less than 5 hours
+  if (String(dateStr || '') < POLICY_2027_FROM) return hrs < 5 ? 'Half Day' : 'Present';
+
+  // 2027: full working day 10 AM - 6 PM
+  await ensureShiftMap();
+  const k = String(email || '').toLowerCase();
+  const inMin = _istMin(ci), outMin = _istMin(co), endMin = _shiftEndMin(email);
+  if (inMin >= 14 * 60) return 'Half Day';                            // joined after lunch (2 PM or later)
+  if (outMin >= endMin) return 'Present';                             // full day
+  if (window._earlyOkByEmail[k]) return outMin >= endMin - 60 ? 'Present' : 'Half Day';   // allowed to leave from 5 PM
+  if (outMin < endMin - 30) return 'Half Day';                        // left before 5:30 PM
+  const used = await _earlyLeavesThisMonth(email, dateStr, endMin);   // left between 5:30 and 6 PM
+  return used < EARLY_LEAVES_PER_MONTH ? 'Present' : 'Half Day';
 }
 async function ensureShiftMap(force) {
   if (!force && window._shiftLoaded) return;
@@ -598,6 +624,7 @@ async function ensureShiftMap(force) {
       const k = String(e.email).toLowerCase();
       window._shiftByEmail[k] = e.shift_start || '10:00';
       window._shiftEndByEmail[k] = e.shift_end || '18:00';
+      window._earlyOkByEmail[k] = e.early_leave_ok === true;
     });
     window._shiftLoaded = true;
   } catch (e) { console.error('shift map', e); }
