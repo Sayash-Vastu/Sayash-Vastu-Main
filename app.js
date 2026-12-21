@@ -6165,6 +6165,7 @@ const taken = leaves.filter(l=>l.status==='Approved').reduce((s,l)=>s+(l.leave_t
     try {
       const _s27 = await leaveSummary2027(currentUser.email, _todayLv);
       renderLeaveCards2027(_s27, pending, rejected);
+      window._lv27 = _s27;
       window._lvAbsentRows = _s27.absentRows;
     } catch (e) { console.error('Leave 2027 summary failed', e); }
   }
@@ -9839,11 +9840,16 @@ async function exportLeavesPDF() {
   const bal = document.getElementById('lv-balance')?.textContent || '—';
   const taken = document.getElementById('lv-taken')?.textContent || '—';
   const pend = document.getElementById('lv-pending')?.textContent || '0';
+  const s27 = new Date().getFullYear() >= 2027 ? window._lv27 : null;   // HR Policy 2027 balances
   let y = await _pdfHeader(doc, 'LEAVE REPORT', {
     left: [['Employee ID', me?.employee_code], ['Employee Name', me?.name || currentUser.name], ['Designation', me?.designation], ['Department', me?.department]],
-    right: [['Report For', 'Year ' + new Date().getFullYear()], ['Generated On', new Date().toLocaleDateString('en-IN')], ['Leave Quota', '12 / year'], ['Leave Balance', bal]]
+    right: s27
+      ? [['Report For', 'Year ' + s27.year], ['Generated On', new Date().toLocaleDateString('en-IN')], ['SL / CL Left', String(s27.slLeft)], ['EL Left', String(s27.elLeft)]]
+      : [['Report For', 'Year ' + new Date().getFullYear()], ['Generated On', new Date().toLocaleDateString('en-IN')], ['Leave Quota', '12 / year'], ['Leave Balance', bal]]
   });
-  y = _pdfSummary(doc, y, ['LEAVE BALANCE', 'TAKEN THIS YEAR', 'PENDING'], [bal, taken, pend], [_PDF.GREEN, _PDF.BLUE, _PDF.AMBER]);
+  y = s27
+    ? _pdfSummary(doc, y, ['SL / CL LEFT', 'EL LEFT', 'LOSS OF PAY', 'PENDING'], [String(s27.slLeft), String(s27.elLeft), String(s27.lopNow), pend], [_PDF.GREEN, _PDF.BLUE, _PDF.RED, _PDF.AMBER])
+    : _pdfSummary(doc, y, ['LEAVE BALANCE', 'TAKEN THIS YEAR', 'PENDING'], [bal, taken, pend], [_PDF.GREEN, _PDF.BLUE, _PDF.AMBER]);
   const rows = [...document.querySelectorAll('#leaveBody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.replace(/\s+/g, ' ').trim()))
     .filter(c => c.length >= 7).map(c => [c[0], c[1], c[2], c[3], c[4], c[6]]);
   y = _pdfTable(doc, y, 'LEAVE HISTORY', ['Type', 'From', 'To', 'Days', 'Reason', 'Status'], [16, 20, 20, 9, 80, 25], rows,
