@@ -6800,6 +6800,7 @@ async function leaveSummary2027(email, asOf) {
   const slCreditedNow = slCredits.filter(d => d <= asOf).length;
   const elCreditedNow = elCredits.filter(c => c.usable && c.date <= asOf).length * 5;
   const slUsedNow = sum(past, 'sl'), elUsedNow = sum(past, 'el');
+  const ENCASH_MAX = 10;
   const lab = e => e.lop === e.amt ? 'Loss of pay' : [e.sl ? 'SL/CL' : '', e.el ? 'EL' : '', e.lop ? 'loss of pay' : ''].filter(Boolean).join(' + ');
   return {
     year: Y, asOf, leaveStart, onProbation: beforeLeave(asOf), earlyOk: !!(emp && emp.early_leave_ok),
@@ -6817,6 +6818,10 @@ async function leaveSummary2027(email, asOf) {
     absentRows: past.filter(e => e.kind === 'absent' && e.date < asOf)
       .map(e => ({ date: e.date, paid: e.lop < e.amt, probation: beforeLeave(e.date), note: 'Deducted as: ' + lab(e) + '.' })),
     halfDates: [...halfSet].sort(),
+    // Year-end: all EL credited this year (31 Dec included) minus all EL used (approved leave ahead included)
+    elYearEnd: Math.max(0, elCredits.length * 5 - sum(ev, 'el')),
+    encash: Math.min(ENCASH_MAX, Math.max(0, elCredits.length * 5 - sum(ev, 'el'))),
+    lapse: Math.max(0, elCredits.length * 5 - sum(ev, 'el') - ENCASH_MAX),
     events: ev.map(e => Object.assign({}, e, { label: lab(e) }))
   };
 }
@@ -6893,7 +6898,8 @@ function renderLeaveCards2027(s, pending, rejected) {
         <div style="text-align:left;font-weight:600">SL/CL</div>${slRow}
         <div style="text-align:left;font-weight:600">EL</div>${elRow}
       </div>
-      <div style="font-size:11px;color:var(--muted);margin-top:8px">Green = already credited. *EL credited on 31 December goes to the year-end encashment (up to 10 EL) and cannot be taken as leave.${s.aheadDays ? ` · Approved leave ahead: ${s.aheadDays} day${s.aheadDays > 1 ? 's' : ''}.` : ''}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px">Green = already credited. *EL credited on 31 December goes to the year-end encashment (up to 10 EL) and cannot be taken as leave.</div>
+      <div style="font-size:12px;color:var(--navy);margin-top:6px;font-weight:600">Year-end estimate (31 Dec ${s.year}): ${s.encash} EL encashed${s.lapse ? `, ${s.lapse} EL lapse` : ''} — if no more EL is used. SL/CL left on 31 Dec lapses.${s.aheadDays ? ` · Approved leave ahead: ${s.aheadDays} day${s.aheadDays > 1 ? 's' : ''}.` : ''}</div>
     </div>`;
 }
 
@@ -7789,6 +7795,30 @@ async function updateSalary(empId, empName) {
 // ═══════════════════════════════════════════
 //  ATT REPORT CEO
 // ═══════════════════════════════════════════
+// Attendance report (2027 onwards): expected EL encashment on 31 December for every employee
+async function _renderEncashPanel(is27, tbody, emps, empCalc, yr) {
+  const host = tbody && tbody.closest('.panel');
+  let box = document.getElementById('att-encash-panel');
+  if (!is27) { if (box) box.remove(); return; }
+  if (!box && host) { box = document.createElement('div'); box.id = 'att-encash-panel'; box.className = 'panel'; box.style.marginTop = '16px'; host.parentElement.insertBefore(box, host.nextSibling); }
+  if (!box) return;
+  const showPay = canUsePayroll();
+  let sal = {};
+  if (showPay) sal = (await fetchSalaryMap()) || {};
+  const inr = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+  const rows = (emps || []).map(e => ({ e, s: (empCalc[e.email] || {}).s27 })).filter(r => r.s);
+  let total = 0;
+  box.innerHTML = `<div class="panel-head"><div class="panel-title">💰 EL encashment estimate — 31 Dec ${yr}</div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Employee</th><th>EL left now</th><th>Expected on 31 Dec</th><th>Encash (max 10)</th><th>Lapse</th>${showPay ? '<th>Amount (gross ÷ 30)</th>' : ''}</tr></thead><tbody>
+    ${rows.map(({ e, s }) => {
+      const g = showPay ? (Number((sal[e.id] || {}).monthly_salary) || ((Number((sal[e.id] || {}).basic_salary) || 0) + (Number((sal[e.id] || {}).hra) || 0) + (Number((sal[e.id] || {}).special_allowance) || 0))) : 0;
+      const amt = g / 30 * s.encash; total += amt;
+      return `<tr><td style="font-weight:600">${esc(e.name)}</td><td>${s.elLeft}</td><td>${s.elYearEnd}</td>
+        <td><span class="badge b-green">${s.encash}</span></td><td>${s.lapse ? `<span class="badge b-red">${s.lapse}</span>` : '0'}</td>${showPay ? `<td>${inr(amt)}</td>` : ''}</tr>`;
+    }).join('')}
+    </tbody></table></div>
+    <div style="font-size:11.5px;color:var(--muted);padding:10px 16px">Estimate if no more EL is used this year (approved leave ahead is already taken out). Paid with the January salary.${showPay ? ` Total: <b style="color:var(--navy)">${inr(total)}</b>.` : ''}</div>`;
+}
 async function loadAttReport() {
   const monthVal=document.getElementById('att-month-filter').value;
   if (!monthVal) return;
@@ -8041,6 +8071,9 @@ let absentR = 0, leaveR = 0, presentR = 0, halfR = 0, lateR = 0, workingDaysR = 
     </tr>`;
   }).join('');
 
+  // ── 2027+: year-end EL encashment estimate (CEO / HR / Alisha) ──
+  _renderEncashPanel(_is27, tbody, emps, empCalc, yr);
+
   // ── CEO-only (Yash): Late check-in reasons submitted this month ──
   const _lrEl = document.getElementById('att-late-reasons');
   if (_lrEl) {
@@ -8081,7 +8114,8 @@ async function loadLeaveApprovals() {
   _allLeaveApprovals = data || [];
 
   // Build probation-end map (joining + 3 months) so leaves taken during probation can be marked
-  const { data: _empsLv } = await sb.from('employees').select('email, joining_date');
+  const { data: _empsLv } = await sb.from('employees').select('email, joining_date, weekly_off_pattern');
+  window._empPatLv = {}; (_empsLv || []).forEach(e => { window._empPatLv[e.email] = e.weekly_off_pattern || 'sunday_only'; });
   window._empProbEnd = {};
   (_empsLv||[]).forEach(e=>{ if(e.joining_date){ const j=new Date(e.joining_date); if(!isNaN(j)){ const p=new Date(j); p.setMonth(p.getMonth()+3); window._empProbEnd[e.email]=p.toISOString().split('T')[0]; } } });
 
@@ -8107,11 +8141,43 @@ async function loadLeaveApprovals() {
       </div>
       ${pending.map(l=>leaveCard(l)).join('')}
     `;
+    pending.filter(l => String(l.to_date || '') >= POLICY_2027_FROM).forEach(l => _fillLeaveBalanceCheck(l));
   }
 
   renderLeaveHistory();
 }
 
+// Leave approvals (2027 policy): what approving this request would take from SL/CL, EL, or loss of pay
+async function _fillLeaveBalanceCheck(l) {
+  const box = document.getElementById('lvchk-' + l.id); if (!box) return;
+  try {
+    const from = String(l.from_date).slice(0, 10) < POLICY_2027_FROM ? POLICY_2027_FROM : String(l.from_date).slice(0, 10);
+    const s = await leaveSummary2027(l.employee_email, from);
+    const use = await _monthUsage2027(l.employee_email, from.slice(0, 7), (window._empPatLv || {})[l.employee_email] || 'sunday_only');
+    const mon = _lvDate(from).toLocaleString('en-IN', { month: 'long' });
+    const b = (t, c) => `<span class="badge" style="background:${c[0]};color:${c[1]};margin-right:6px">${t}</span>`;
+    let html = `<b style="color:var(--navy)">Balance on ${fmtDate(from)}:</b> ${s.slLeft} SL/CL · ${s.elLeft} EL${s.onProbation ? ' · on probation' : ''}<div style="margin-top:6px">`;
+    if (l.leave_type === 'Half Day') {
+      const prior = Math.max(0, use.half - 1);   // this request is already counted in the month
+      html += prior < FREE_HALF_DAYS_PER_MONTH
+        ? b(`Free half day (${prior + 1} of ${FREE_HALF_DAYS_PER_MONTH} in ${mon})`, ['#e6f6ee', '#0F6E56'])
+        : (s.slLeft + s.elLeft >= 0.5 ? b(`0.5 day from ${s.slLeft >= 0.5 ? 'SL/CL' : 'EL'} (${prior + 1} half days in ${mon})`, ['#fff4e0', '#8a5200']) : b('0.5 day loss of pay', ['#fdecea', '#A32D2D']));
+    } else if (_isUnpaidLeaveType(l.leave_type) || s.onProbation) {
+      html += b(`${l.total_days} day(s) loss of pay${s.onProbation ? ' (probation)' : ''}`, ['#fdecea', '#A32D2D']);
+    } else {
+      let rem = Number(l.total_days) || 0;
+      const sl = Math.min(rem, s.slLeft); rem -= sl;
+      const el = Math.min(rem, s.elLeft); rem -= el;
+      if (sl) html += b(`${sl} from SL/CL`, ['#e6f6ee', '#0F6E56']);
+      if (el) html += b(`${el} from EL`, ['#e8f1fb', '#185FA5']);
+      if (rem) html += b(`${rem} loss of pay`, ['#fdecea', '#A32D2D']);
+      html += use.full > MAX_LEAVES_PER_MONTH
+        ? b(`${use.full} leave days in ${mon}: over ${MAX_LEAVES_PER_MONTH}, needs CEO approval`, ['#fdecea', '#A32D2D'])
+        : `<span style="font-size:11px">${use.full} of ${MAX_LEAVES_PER_MONTH} leave days in ${mon}</span>`;
+    }
+    box.innerHTML = html + '</div>';
+  } catch (e) { console.warn('leave balance check', e); box.textContent = 'Could not check the leave balance.'; }
+}
 function _probBadge(l){
   const pe = (window._empProbEnd||{})[l.employee_email];
   if (pe && String(l.from_date).slice(0,10) < pe) return `<span class="badge b-amber" style="font-size:9px;margin-left:6px" title="Taken during probation — unpaid (deducted)">🟡 Probation · unpaid</span>`;
@@ -8132,6 +8198,7 @@ function leaveCard(l) {
       </div>
       <div>${leaveBadge(l.status)}</div>
     </div>
+    ${String(l.to_date || '') >= POLICY_2027_FROM ? `<div id="lvchk-${l.id}" style="margin:2px 0 10px;padding:9px 12px;background:#f7f8fb;border-radius:8px;font-size:12px;color:var(--muted)">Checking leave balance…</div>` : ''}
 <div class="leave-action-actions">
       <button class="btn btn-green btn-sm" onclick="approveLeave('${l.id}','Approved')">✅ Approve</button>
       <button class="btn btn-red btn-sm" onclick="approveLeave('${l.id}','Rejected')">❌ Reject</button>
