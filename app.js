@@ -608,7 +608,7 @@ async function _attDayStatus(email, dateStr, checkIn, checkOut) {
   await ensureShiftMap();
   const k = String(email || '').toLowerCase();
   const inMin = _istMin(ci), outMin = _istMin(co), endMin = _shiftEndMin(email);
-  if (inMin >= 14 * 60) return 'Half Day';                            // joined after lunch (2 PM or later)
+  if (inMin >= _shiftStartMin(email) + 240) return 'Half Day';       // joined 4+ hours late (after lunch: 2 PM for a 10 AM shift)
   if (outMin >= endMin) return 'Present';                             // full day
   if (window._earlyOkByEmail[k]) return outMin >= endMin - 60 ? 'Present' : 'Half Day';   // allowed to leave from 5 PM
   if (outMin < endMin - 30) return 'Half Day';                        // left before 5:30 PM
