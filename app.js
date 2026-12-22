@@ -618,7 +618,10 @@ async function _attDayStatus(email, dateStr, checkIn, checkOut) {
 async function ensureShiftMap(force) {
   if (!force && window._shiftLoaded) return;
   try {
-    const { data } = await sb.from('employees').select(EMP_COLS);
+    let { data, error } = await sb.from('employees').select(EMP_COLS);
+    // If the full column list fails, still load the shifts (otherwise everyone falls back to 10:00)
+    if (error || !data) { console.error('shift map', error); ({ data, error } = await sb.from('employees').select('email,shift_start,shift_end,early_leave_ok')); }
+    if (error || !data) { console.error('shift map (fallback)', error); return; }
     (data || []).forEach(e => {
       if (!e.email) return;
       const k = String(e.email).toLowerCase();
@@ -642,10 +645,10 @@ function _lateCutoffLabel(email) {
 const LATE_EXEMPT_DATES = ['2026-11-06'];   // 6 Nov 2026: day after the Diwali party
 function isLateCheckin(checkIn, email) {
   if (!checkIn) return false;
-  const t = new Date(checkIn);
-  const ds = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+  // Always judged in India time (IST), whatever the laptop's time zone is
+  const ds = new Date(new Date(checkIn).getTime() + 330 * 60000).toISOString().slice(0, 10);
   if (LATE_EXEMPT_DATES.includes(ds)) return false;
-  return (t.getHours() * 60 + t.getMinutes()) > _shiftStartMin(email) + 10;
+  return _istMin(checkIn) > _shiftStartMin(email) + 10;
 }
 
 // ── MAX Healthcare: every visit punched → notify Alisha & Ritika; after 24 visits in a FY → billing alert ──
@@ -4820,8 +4823,14 @@ async function markEmpLogin(workType) {
     }
   }
 
-  const { data: emp } = await sb.from('employees').select('id').eq('email', currentUser.email).single();
+  const { data: emp } = await sb.from('employees').select('id,shift_start,shift_end').eq('email', currentUser.email).single();
   await ensureShiftMap(true);
+  // Use this employee's own shift straight from their row, so the late check never falls back to 10:00
+  if (emp && emp.shift_start) {
+    const _k = String(currentUser.email).toLowerCase();
+    window._shiftByEmail[_k] = emp.shift_start;
+    if (emp.shift_end) window._shiftEndByEmail[_k] = emp.shift_end;
+  }
 
   const _payload = {
     employee_id: emp?.id,
