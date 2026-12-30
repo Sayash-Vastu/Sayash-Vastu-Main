@@ -608,6 +608,14 @@ async function _attDayStatus(email, dateStr, checkIn, checkOut) {
   await ensureShiftMap();
   const k = String(email || '').toLowerCase();
   const inMin = _istMin(ci), outMin = _istMin(co), endMin = _shiftEndMin(email);
+  if (hrs < 4) {                                                       // worked less than 4 hours = one full day of leave,
+    try {                                                              // unless a half day was applied for that date
+      const { data: hd } = await sb.from('leaves').select('id').eq('employee_email', email).eq('leave_type', 'Half Day')
+        .in('status', ['Approved', 'Pending']).lte('from_date', dateStr).gte('to_date', dateStr).limit(1);
+      if (hd && hd.length) return 'Half Day';
+    } catch (e) { console.error('half-day check', e); }
+    return 'Leave';
+  }
   if (inMin >= _shiftStartMin(email) + 240) return 'Half Day';       // joined 4+ hours late (after lunch: 2 PM for a 10 AM shift)
   if (outMin >= endMin) return 'Present';                             // full day
   if (window._earlyOkByEmail[k]) return outMin >= endMin - 60 ? 'Present' : 'Half Day';   // allowed to leave from 5 PM
@@ -6770,12 +6778,14 @@ async function leaveSummary2027(email, asOf) {
   }));
 
   // Absent days: working day before today with no check-in and no approved leave
-  const came = new Set((att || []).filter(a => a.status !== 'Absent').map(a => String(a.date).slice(0, 10)));
+  // 'Leave' = worked less than 4 hours (2027): deducted like a day without check-in, unless a leave was approved for it
+  const came = new Set((att || []).filter(a => a.status !== 'Absent' && a.status !== 'Leave').map(a => String(a.date).slice(0, 10)));
+  const shortDays = new Set((att || []).filter(a => a.status === 'Leave').map(a => String(a.date).slice(0, 10)));
   const absFrom = [yS, join || yS, first && first.length ? String(first[0].date).slice(0, 10) : asOf].sort().pop();
   for (let d = _lvDate(absFrom); _ymd(d) < asOf && _ymd(d) <= yE; d.setDate(d.getDate() + 1)) {
     const ds = _ymd(d);
     if (!isWork(ds) || came.has(ds) || fullLeaveDays.has(ds) || halfLeaveDays.has(ds)) continue;
-    ev.push({ date: ds, amt: 1, kind: 'absent' });
+    ev.push({ date: ds, amt: 1, kind: 'absent', short: shortDays.has(ds) });
   }
 
   // Half days: attendance Half Day or an approved half-day leave. The first 2 in a month are free.
@@ -6826,7 +6836,7 @@ async function leaveSummary2027(email, asOf) {
     earlyThisMonth,
     leavesThisMonth: ev.filter(e => e.date.slice(0, 7) === month && (e.kind === 'leave' || e.kind === 'unpaid')).length,
     absentRows: past.filter(e => e.kind === 'absent' && e.date < asOf)
-      .map(e => ({ date: e.date, paid: e.lop < e.amt, probation: beforeLeave(e.date), note: 'Deducted as: ' + lab(e) + '.' })),
+      .map(e => ({ date: e.date, paid: e.lop < e.amt, probation: beforeLeave(e.date), note: (e.short ? 'Worked less than 4 hours. ' : '') + 'Deducted as: ' + lab(e) + '.' })),
     halfDates: [...halfSet].sort(),
     // Year-end: all EL credited this year (31 Dec included) minus all EL used (approved leave ahead included)
     elYearEnd: Math.max(0, elCredits.length * 5 - sum(ev, 'el')),
