@@ -2009,7 +2009,7 @@ async function saveEditSiteVisit(visitId) {
         if (_cn === 'MAX Healthcare') {
           _tu.recommendation = upd.discussion; _tu.location_links = _locs; _tu.visited_by = upd.visited_by;
         } else if (_cn === 'Signature Global') {
-          _tu.sayash_observation = upd.discussion; _tu.site_plan_link = upd.location; _tu.sg_team_visitor = upd.visited_by;
+          _tu.sayash_observation = upd.discussion; _tu.vastu_points_raised = upd.suggestions || null; _tu.site_plan_link = upd.location; _tu.sg_team_visitor = upd.visited_by;
         } else {
           _tu.recommendation = upd.discussion; _tu.comments = upd.suggestions || null;
           _tu.location_link = upd.location; _tu.visited_by = upd.visited_by;
@@ -3790,6 +3790,7 @@ let trackerPayload = {
         trackerPayload.site_visit_date = visitDate;
         trackerPayload.sg_team_visitor = visitedBy;
         trackerPayload.sayash_observation = discussion || null;
+        trackerPayload.vastu_points_raised = suggestions || null;   // Vastu suggestions → 'Vastu Points Raised' column
         trackerPayload.document_received = visitType;
         trackerPayload.site_plan_link = location || null;
         trackerPayload.record_type = visitType === 'Site Visit' ? 'Site Visit' : visitType;
@@ -4133,7 +4134,11 @@ const { data: wfhToday } = await sb.from('attendance').select('*').eq('date', to
 
   // On Leave Today
 const { data: leaveTodayRaw } = await sb.from('leaves').select('*').in('status', ['Approved', 'Pending']).not('is_archived', 'is', true);
+  // People who have checked in today are not shown as on full-day leave
+  const { data: _inToday } = await sb.from('attendance').select('employee_email').eq('date', today).eq('is_archived', false);
+  const _inSet = new Set((_inToday || []).map(a => String(a.employee_email || '').toLowerCase()));
   const leaveToday = (leaveTodayRaw || []).filter(l => {
+    if (l.leave_type !== 'Half Day' && _inSet.has(String(l.employee_email || '').toLowerCase())) return false;
     const inRange = l.from_date <= today && l.to_date >= today;
     const inSpecific = l.specific_dates && l.specific_dates.split(',').map(d => d.trim()).some(d => {
       // Handle DD-MM-YYYY or D-M-YYYY format in specific_dates
