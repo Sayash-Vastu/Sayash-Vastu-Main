@@ -1805,14 +1805,14 @@ function renderClientVisits(list, expand){
   const clientKeys = Object.keys(groups).sort((a,b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
   const _meet = window._svKind === 'meet', _unit = _meet ? 'meeting' : 'visit';
   const th = (_meet ? ['Client','Projects discussed','Date','Mode','Attended by','Client attendees','Discussion','Decisions','Next follow-up','Action']
-                    : ['Client','Project','Date','Type','Visited By','Location','Reference','Description','Contact Person','Action']).map(h=>`<th style="position:sticky;top:0;z-index:2;background:#f8f9fc;padding:10px 14px;text-align:left;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase">${h}</th>`).join('');
+                    : ['Client','Project','Date','Type','Visited By','Location','Reference','Description','Suggestions','Contact Person','Action']).map(h=>`<th style="position:sticky;top:0;z-index:2;background:#f8f9fc;padding:10px 14px;text-align:left;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase">${h}</th>`).join('');
   let body = '';
   clientKeys.forEach((ck, gi) => {
     const visits = groups[ck].slice().sort((a,b)=>parseD(b.visit_date)-parseD(a.visit_date));
     const gkey = 'g'+gi;
     body += `
       <tr class="grp-head" data-key="${gkey}" onclick="toggleGrp('${gkey}')" style="cursor:pointer;background:#f4f6fb;border-bottom:1px solid var(--border)">
-        <td colspan="10" style="padding:11px 14px;font-weight:700;color:var(--navy)">
+        <td colspan="11" style="padding:11px 14px;font-weight:700;color:var(--navy)">
           <span id="caret-${gkey}" style="display:inline-block;width:14px">${expand?'▾':'▸'}</span>${esc(ck)}
           <span class="badge b-blue" style="margin-left:8px">${visits.length} ${_unit}${visits.length>1?'s':''}</span>
           <span style="color:var(--muted);font-weight:500;font-size:11px;margin-left:8px">latest: ${fmtDate(visits[0].visit_date)}</span>
@@ -1847,6 +1847,7 @@ function renderClientVisits(list, expand){
           <td style="padding:9px 14px;max-width:160px">${v.location ? locLinksHtml(v.location, true) : '-'}</td>
           <td style="padding:9px 14px;max-width:160px">${v.reference ? esc(v.reference) : '-'}</td>
           <td style="padding:9px 14px;max-width:200px">${esc((v.discussion||'-').substring(0,50))}${(v.discussion||'').length>50?'...':''}</td>
+          <td style="padding:9px 14px;max-width:200px" title="${esc(v.suggestions || '')}">${_cut(v.suggestions, 60)}</td>
           <td style="padding:9px 14px;max-width:180px">${v._contact ? esc(v._contact) : '-'}</td>
           <td style="padding:9px 14px;white-space:nowrap"><button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openEditSiteVisit('${v.id}')" style="margin-right:6px">✏️</button><button class="btn btn-sm" onclick="event.stopPropagation();deleteSiteVisitGlobal('${v.id}')" style="background:#fdf0ee;color:var(--red);border-color:var(--red-bg)">🗑️</button></td>
         </tr>`;
