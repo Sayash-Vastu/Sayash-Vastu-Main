@@ -1553,7 +1553,7 @@ const viewTitles = {
   seniorReview: ['Senior Review','Approve tasks before CEO review'],
   myProfile: ['My Profile','Update your personal information'],
   tickets: ['Tickets','Raise and track support tickets'],
-  holidays: ['Holidays','Company holiday calendar 2026'],
+  holidays: ['Holidays','Company holiday calendar ' + new Date().getFullYear()],
   hrPolicy: ['HR Policies','Company policies — read and acknowledge'],
   projects: ['Projects','Company project overview'],
   helpRequest: ['Help Requests','Request help from colleagues'],
@@ -9168,7 +9168,11 @@ async function loadHolidays() {
   const addPanel = document.getElementById('addHolidayPanel');
   if (addPanel) addPanel.style.display = (currentUser.role==='ceo'||currentUser.role==='manager') ? 'block' : 'none';
 
-  const { data } = await sb.from('holidays').select('*').order('date', {ascending: true});
+  // Show only the current year's holidays (older years stay in the database for attendance and payroll history)
+  const _yr = new Date().getFullYear();
+  const { data } = await sb.from('holidays').select('*').gte('date', _yr + '-01-01').lte('date', _yr + '-12-31').order('date', {ascending: true});
+  document.querySelectorAll('.panel-title').forEach(el => { if (/Holiday List/.test(el.textContent)) el.textContent = '🗓️ Holiday List — ' + _yr; });
+  document.querySelectorAll('p').forEach(el => { if (/^Company holiday calendar/.test(el.textContent.trim())) el.textContent = 'Company holiday calendar for ' + _yr; });
   const tbody = document.getElementById('holidaysBody');
   const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const today = new Date(); today.setHours(0,0,0,0);
