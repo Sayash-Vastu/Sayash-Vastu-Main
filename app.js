@@ -12230,8 +12230,11 @@ const catVal = document.getElementById('comp-cat-filter')?.value || 'all';
   const isAlisha = currentUser.email === 'alisha@sayashvastu.com';
   const isCEO = currentUser.role === 'ceo';
 
-const { data: masterTasks } = await sb.from('compliance_tasks').select('*').eq('is_master', true).order('particulars', { ascending: true });
-  const { data: monthOverrides } = await sb.from('compliance_tasks').select('*').eq('month_year', monthVal).eq('is_master', false);
+  // both lists load together (faster than one after the other)
+  const [{ data: masterTasks }, { data: monthOverrides }] = await Promise.all([
+    sb.from('compliance_tasks').select('*').eq('is_master', true).order('particulars', { ascending: true }),
+    sb.from('compliance_tasks').select('*').eq('month_year', monthVal).eq('is_master', false)
+  ]);
   const overrideMap = {};
   (monthOverrides || []).forEach(o => { if (o.master_id) overrideMap[o.master_id] = o; });
 
@@ -12290,7 +12293,10 @@ assigned_to_name: m.assigned_to_name, category: m.category,
   }
   if (catVal !== 'all') allTasks = allTasks.filter(t => t.category === catVal);
   if (statusVal !== 'all') allTasks = allTasks.filter(t => t.status === statusVal);
-  const searchVal = (document.getElementById('comp-search')?.value || '').trim().toLowerCase();
+  const _cs = document.getElementById('comp-search');
+  // the browser sometimes fills the saved login email into this box, which hides every task
+  if (_cs && /@/.test(_cs.value) && _cs.value.trim().toLowerCase() === String(currentUser.email || '').toLowerCase()) _cs.value = '';
+  const searchVal = (_cs?.value || '').trim().toLowerCase();
   if (searchVal) allTasks = allTasks.filter(t =>
     [t.particulars, t.category, t.assigned_to_name, t.remarks].some(v => String(v || '').toLowerCase().includes(searchVal)));
 const done = allTasks.filter(t => t.status === 'Done').length;
@@ -12412,6 +12418,11 @@ function openComplianceDone(taskId, taskName, isVirtual, masterId, monthYear, la
 }
 
 async function saveComplianceDone() {
+  if (window._compSaving) return;            // ignore a second click while saving
+  window._compSaving = true;
+  try { await _saveComplianceDone(); } finally { window._compSaving = false; }
+}
+async function _saveComplianceDone() {
   const remarks = document.getElementById('comp-remarks')?.value?.trim() || '';
 
   if (currentComplianceIsVirtual) {
@@ -12447,9 +12458,9 @@ async function saveComplianceDone() {
   closeModal('complianceModal');
   loadCompliance();
 
-  // CEO ko notify karo
+  // CEO ko notify karo (in the background, the page does not wait for it)
   if (currentUser.email !== CEO_EMAIL) {
-    await createNotification(
+    createNotification(
       CEO_EMAIL,
       `✅ Compliance task done — ${currentUser.name}`,
       `${currentUser.name} marked a compliance task as done.`,
